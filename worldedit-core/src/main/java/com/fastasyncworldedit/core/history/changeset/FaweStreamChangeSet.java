@@ -13,15 +13,20 @@ import com.fastasyncworldedit.core.internal.io.FaweOutputStream;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
 import com.fastasyncworldedit.core.util.MainUtil;
 import com.fastasyncworldedit.core.util.MathMan;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.NBTInputStream;
 import com.sk89q.jnbt.NBTOutputStream;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.history.change.Change;
+import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,6 +35,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
@@ -44,6 +50,8 @@ import java.util.function.BiConsumer;
  */
 public abstract class FaweStreamChangeSet extends AbstractChangeSet {
 
+    private static final Logger LOGGER = LogManagerCompat.getLogger();
+
     public static final int HEADER_SIZE = 9;
     private static final int VERSION = 2;
     // equivalent to Short#MIN_VALUE three times stored with [(x) & 0xff, ((rx) >> 8) & 0xff]
@@ -56,6 +64,10 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
     private int originX;
     private int originZ;
     private int version;
+
+    // Guarded by this
+    @Nullable
+    private BiomeHistoryWriter biomeWriter;
 
     protected FaweStreamIdDelegate idDel;
     protected FaweStreamPositionDelegate posDel;
@@ -324,6 +336,10 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
 
     public abstract FaweOutputStream getBlockOS(int x, int y, int z) throws IOException;
 
+    /**
+     * Get the stream to write biome changes to. A new stream replaces all biome changes stored before. Implementations must call
+     * {@link #finishBiomeStream()} before closing it.
+     */
     public abstract FaweOutputStream getBiomeOS() throws IOException;
 
     public abstract NBTOutputStream getEntityCreateOS() throws IOException;
@@ -376,25 +392,70 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
     public void addBiomeChange(int bx, int by, int bz, BiomeType from, BiomeType to) {
         blockSize++;
         try {
-            int x = bx >> 2;
-            int y = by >> 2;
-            int z = bz >> 2;
-            FaweOutputStream os = getBiomeOS();
-            os.write((byte) (x >> 24));
-            os.write((byte) (x >> 16));
-            os.write((byte) (x >> 8));
-            os.write((byte) (x));
-            os.write((byte) (z >> 24));
-            os.write((byte) (z >> 16));
-            os.write((byte) (z >> 8));
-            os.write((byte) (z));
-            // only need to store biomes in the 4x4x4 chunks so only need one byte for y still (signed byte -128 -> 127)
-            //  means -512 -> 508. Add 128 to avoid negative value casting.
-            os.write((byte) (y + 128));
-            os.writeVarInt(from.getInternalId());
-            os.writeVarInt(to.getInternalId());
+            BiomeResolution resolution = BiomeResolution.current();
+            synchronized (this) {
+                if (biomeWriter == null) {
+                    biomeWriter = openBiomeWriter(resolution);
+                }
+                biomeWriter.add(resolution, bx, by, bz, from, to);
+            }
         } catch (IOException e) {
-            e.printStackTrace();
+            LOGGER.error("Could not store biome change", e);
+        }
+    }
+
+    /**
+     * Start a biome stream. {@link #getBiomeOS()} replaces what has been stored before, so existing changes are carried over.
+     */
+    private BiomeHistoryWriter openBiomeWriter(BiomeResolution serverResolution) throws IOException {
+        List<BiomeHistoryRun> existing = new ArrayList<>();
+        BiomeResolution resolution = serverResolution;
+        FaweInputStream is = getBiomeIS();
+        if (is != null) {
+            try (BiomeHistoryReader reader = new BiomeHistoryReader(is)) {
+                BiomeHistoryRun run;
+                while ((run = reader.readRun()) != null) {
+                    existing.add(run);
+                    if (run.resolution().step() < resolution.step()) {
+                        resolution = run.resolution();
+                    }
+                }
+            }
+        }
+        int dataVersion = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.WORLD_EDITING).getDataVersion();
+        BiomeHistoryWriter writer = new BiomeHistoryWriter(getBiomeOS(), resolution, dataVersion);
+        for (BiomeHistoryRun run : existing) {
+            writer.add(run);
+        }
+        return writer;
+    }
+
+    @Override
+    public void flush() {
+        super.flush();
+        synchronized (this) {
+            try {
+                if (biomeWriter != null) {
+                    biomeWriter.flushRun();
+                }
+            } catch (IOException e) {
+                LOGGER.error("Could not store biome changes", e);
+            }
+        }
+    }
+
+    /**
+     * Write all pending biome changes to the stream returned by {@link #getBiomeOS()}. Must be called before that stream is closed,
+     * while holding the monitor of this change set. The next biome change starts a new stream.
+     *
+     * @throws IOException if writing fails
+     * @since TODO
+     */
+    protected final void finishBiomeStream() throws IOException {
+        if (biomeWriter != null) {
+            BiomeHistoryWriter writer = biomeWriter;
+            biomeWriter = null;
+            writer.flushRun();
         }
     }
 
@@ -497,47 +558,23 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
         if (is == null) {
             return Collections.emptyIterator();
         }
+        final BiomeHistoryReader.Changes changes = biomeChanges(is, dir);
         final MutableBiomeChange change = new MutableBiomeChange();
         return new Iterator<MutableBiomeChange>() {
-            private MutableBiomeChange last = new MutableBiomeChange();
-
-            public MutableBiomeChange read() {
-                try {
-                    int int1 = is.read();
-                    if (int1 != -1) {
-                        int x = ((int1 << 24) + (is.read() << 16) + (is.read() << 8) + is.read()) << 2;
-                        int z = ((is.read() << 24) + (is.read() << 16) + (is.read() << 8) + is.read()) << 2;
-                        int y = (is.read() - 128) << 2;
-                        int from = is.readVarInt();
-                        int to = is.readVarInt();
-                        change.setBiome(x, y, z, from, to);
-                        return change;
-                    }
-                } catch (EOFException ignored) {
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-                try {
-                    is.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-                return null;
-            }
+            private MutableBiomeChange last = changes.next(change);
 
             @Override
             public boolean hasNext() {
-                return last != null || ((last = read()) != null);
+                return last != null || ((last = changes.next(change)) != null);
             }
 
             @Override
             public MutableBiomeChange next() {
-                MutableBiomeChange tmp = last;
-                if (tmp == null) {
-                    tmp = read();
+                if (!hasNext()) {
+                    throw new NoSuchElementException("End of biome changes");
                 }
                 last = null;
-                return tmp;
+                return change;
             }
 
             @Override
@@ -545,6 +582,10 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
                 throw new IllegalArgumentException("CANNOT REMOVE");
             }
         };
+    }
+
+    private static BiomeHistoryReader.Changes biomeChanges(FaweInputStream is, boolean redo) {
+        return new BiomeHistoryReader.Changes(new BiomeHistoryReader(is), BiomeResolution.current(), redo);
     }
 
     @Override
@@ -947,6 +988,7 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
         if (is == null) {
             return ChangePopulator.empty();
         }
+        final BiomeHistoryReader.Changes changes = biomeChanges(is, dir);
         class Populator implements ChangePopulator<MutableBiomeChange> {
 
             @Override
@@ -956,27 +998,7 @@ public abstract class FaweStreamChangeSet extends AbstractChangeSet {
 
             @Override
             public @Nullable MutableBiomeChange populate(@NotNull final MutableBiomeChange change) {
-                try {
-                    int int1 = is.read();
-                    if (int1 != -1) {
-                        int x = ((int1 << 24) + (is.read() << 16) + (is.read() << 8) + is.read()) << 2;
-                        int z = ((is.read() << 24) + (is.read() << 16) + (is.read() << 8) + is.read()) << 2;
-                        int y = (is.read() - 128) << 2;
-                        int from = is.readVarInt();
-                        int to = is.readVarInt();
-                        change.setBiome(x, y, z, from, to);
-                        return change;
-                    }
-                } catch (EOFException ignored) {
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-                try {
-                    is.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-                return null;
+                return changes.next(change);
             }
 
             @Override

@@ -90,6 +90,7 @@ public class MemoryOptimizedHistory extends FaweStreamChangeSet {
                     idsStreamZip = null;
                 }
                 if (biomeStream != null) {
+                    finishBiomeStream();
                     biomeStreamZip.close();
                     biomes = biomeStream.toByteArrays();
                     biomeStream = null;
@@ -127,11 +128,15 @@ public class MemoryOptimizedHistory extends FaweStreamChangeSet {
 
     @Override
     public int getCompressedSize() {
-        if (ids == null) {
+        return getCompressedSize(ids) + getCompressedSize(biomes);
+    }
+
+    private static int getCompressedSize(byte[][] arrays) {
+        if (arrays == null) {
             return 0;
         }
         int count = 0;
-        for (byte[] array : ids) {
+        for (byte[] array : arrays) {
             count += 4 + array.length;
         }
         return count;
