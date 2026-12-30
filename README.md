@@ -21,6 +21,8 @@ If you have any questions or need help with something, please join our Discord s
 
 ## Downloads
 
+FastAsyncWorldEdit requires [Paper](https://papermc.io) 26.1 or newer.
+
 Releases are available either on Modrinth or on CurseForge.
 - [Modrinth](https://modrinth.com/plugin/fastasyncworldedit/)
 - [CurseForge](https://dev.bukkit.org/projects/fawe)
@@ -56,7 +58,7 @@ and copy the brush command: [FAWE HeightMaps](https://intellectualsites.github.i
 There are several placement modes, each supporting higher throughput than the previous. All editing is processed
 asynchronously, with
 certain tasks being broken up on the main thread. The default mode is chunk placement.
-* Blocks (Bukkit-API) - Only used if chunk placement isn't supported. Still faster than any other plugin on Spigot.
+* Blocks (Bukkit-API) - Only used if chunk placement isn't supported. Still faster than any other plugin.
 * Chunks (NMS) - Places entire chunk sections
 * World (CFI) - Used to generate new worlds/regions
 

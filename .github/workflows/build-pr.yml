@@ -2,8 +2,9 @@ name: Build PR
 on: [pull_request]
 jobs:
   build_pr:
-    if: github.repository_owner == 'IntellectualSites'
     runs-on: ubuntu-latest
+    outputs:
+      minecraft-versions: ${{ steps.versions.outputs.ids }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -15,10 +16,47 @@ jobs:
           distribution: temurin
           cache: gradle
           java-version: 25
+      - name: Read supported Minecraft versions
+        id: versions
+        run: echo "ids=$(jq -c 'map(.id)' gradle/minecraft-versions.json)" >> "$GITHUB_OUTPUT"
       - name: Build
         run: ./gradlew build -s
       - name: Archive artifacts
         uses: actions/upload-artifact@v7
         with:
           name: FastAsyncWorldEdit-SNAPSHOT
-          path: worldedit-bukkit/build/libs/FastAsyncWorldEdit-*.jar
+          path: worldedit-bukkit/build/libs/FastAsyncWorldEdit-Paper-*.jar
+  # Edits worlds on a real server of every supported Minecraft version
+  compat_test:
+    needs: build_pr
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ${{ fromJSON(needs.build_pr.outputs.minecraft-versions) }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          cache: gradle
+          java-version: 25
+      - name: Download plugin
+        uses: actions/download-artifact@v7
+        with:
+          name: FastAsyncWorldEdit-SNAPSHOT
+          path: plugin
+      - name: Test on Paper
+        run: ./gradlew ":worldedit-bukkit:compat-test:compatTest-${{ matrix.minecraft }}" -PfaweJar="$(ls plugin/*.jar)" -s
+      - name: Archive reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compat-test-${{ matrix.minecraft }}
+          path: |
+            worldedit-bukkit/compat-test/build/test-results/compat-test
+            worldedit-bukkit/compat-test/build/compat-test/*/*.log
+            worldedit-bukkit/compat-test/build/compat-test/*/*-threads.txt

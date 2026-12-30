@@ -17,14 +17,14 @@ pipeline {
             steps {
                 sh 'rm -rf artifacts'
                 sh 'mkdir artifacts'
-                sh 'cp worldedit-bukkit/build/libs/FastAsyncWorldEdit*.jar artifacts/'
+                sh 'cp worldedit-bukkit/build/libs/FastAsyncWorldEdit-Paper-*.jar artifacts/'
                 sh 'cp worldedit-cli/build/libs/FastAsyncWorldEdit*.jar artifacts/'
                 archiveArtifacts artifacts: 'artifacts/*.jar', followSymlinks: false
             }
         }
         stage('Fingerprint artifacts') {
             steps {
-                fingerprint 'worldedit-bukkit/build/libs/FastAsyncWorldEdit*.jar'
+                fingerprint 'worldedit-bukkit/build/libs/FastAsyncWorldEdit-Paper-*.jar'
             }
         }
         stage('Publish JUnit test results') {
