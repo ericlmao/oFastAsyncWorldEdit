@@ -1,0 +1,30 @@
+[
+  {
+    "id": "26.1",
+    "devBundle": "26.1.2.build.74-stable",
+    "server": "26.1.2",
+    "minecraft": ["26.1", "26.1.1", "26.1.2"],
+    "dataVersion": { "min": 4786, "max": 4790 }
+  },
+  {
+    "id": "26.2",
+    "devBundle": "26.2.build.135-stable",
+    "server": "26.2",
+    "minecraft": ["26.2"],
+    "dataVersion": { "min": 4903, "max": 4903 }
+  },
+  {
+    "id": "26.3",
+    "devBundle": "26.3.build.278-stable",
+    "server": "26.3",
+    "minecraft": ["26.3"],
+    "dataVersion": { "min": 5023, "max": 5023 }
+  },
+  {
+    "id": "26.4",
+    "devBundle": "26.4.1.build.94-beta",
+    "server": "26.4.1",
+    "minecraft": ["26.4", "26.4.1"],
+    "dataVersion": { "min": 5136, "max": 5141 }
+  }
+]
