@@ -61,6 +61,11 @@ Minecraft stores biomes per 4x4x4 blocks up to 26.3 and per block since 26.4. Co
 `BiomeResolution.current()` for sizes and indices, and `BiomeSection` to pass biomes around. Biome history stores its resolution, so
 edits made before a server upgrade can still be undone.
 
+Clipboards count the cells from their corner. Before 26.4, biomes of a selection whose corner is not a multiple of 4 therefore move
+by up to 3 blocks when they are copied.
+
+Biome history and clipboard files written by this version cannot be read by older versions of FAWE.
+
 ## Testing
 
 ```
@@ -74,6 +79,14 @@ Bukkit API, the second run checks what was saved and undoes an edit from the his
 server logs in `compat-test/build/compat-test/<release>`.
 
 Always read results with the Bukkit API in these tests. FAWE's own reads could have the same bug as its writes.
+
+## Known limitations
+
+- Placing chunks does not update points of interest, so villagers do not notice beds or job sites that FAWE placed. Minecraft logs
+  "POI data mismatch" when such a block is removed later.
+- Structures and features are captured as blocks, without the contents of their chests and spawners.
+- Snapshots of a whole level folder only provide its overworld. To restore another dimension, put its folder
+  (`dimensions/<namespace>/<path>`) into the snapshot and name it after the Bukkit world.
 
 ## Adding a Minecraft release
 

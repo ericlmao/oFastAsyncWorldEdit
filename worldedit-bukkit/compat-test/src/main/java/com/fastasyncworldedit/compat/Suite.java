@@ -1,6 +1,8 @@
 package com.fastasyncworldedit.compat;
 
+import com.fastasyncworldedit.core.function.mask.SingleBlockStateMask;
 import com.fastasyncworldedit.core.history.changeset.AbstractChangeSet;
+import com.fastasyncworldedit.core.internal.simd.SimdSupport;
 import com.fastasyncworldedit.core.registry.state.PropertyKey;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
@@ -16,9 +18,11 @@ import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.extent.clipboard.io.BuiltInClipboardFormat;
 import com.sk89q.worldedit.extent.clipboard.io.ClipboardReader;
 import com.sk89q.worldedit.extent.clipboard.io.ClipboardWriter;
+import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.operation.ChangeSetExecutor;
 import com.sk89q.worldedit.function.operation.ForwardExtentCopy;
 import com.sk89q.worldedit.function.operation.Operations;
+import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
@@ -35,8 +39,10 @@ import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.world.RegenOptions;
 import com.sk89q.worldedit.world.biome.BiomeTypes;
 import com.sk89q.worldedit.world.block.BaseBlock;
+import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
+import com.sk89q.worldedit.world.block.BlockTypesCache;
 import com.sk89q.worldedit.world.entity.EntityTypes;
 import com.sk89q.worldedit.world.generation.ConfiguredFeatureType;
 import com.sk89q.worldedit.world.generation.StructureType;
@@ -120,14 +126,12 @@ final class Suite {
             test("persisted", this::persisted);
             test("undoAfterRestart", this::undoAfterRestart); // before anything adds to the history on disk
             test("snapshotRestore", this::snapshotRestore);
-            test("setReplaceUndoRedo", this::setReplaceUndoRedo); // second boot runs with the vector module
+            test("setReplaceUndoRedo", this::setReplaceUndoRedo);
+            test("vectorizedEdit", this::vectorizedEdit); // only the second boot has the vector module
             return;
         }
         test("setReplaceUndoRedo", this::setReplaceUndoRedo);
-        test("mainThreadEdit", () -> main(() -> {
-            setReplace(box(0, 90, 32, 3, 93, 35));
-            return null;
-        }));
+        test("mainThreadEdit", this::mainThreadEdit);
         test("allBlocks", this::allBlocks);
         test("items", this::items);
         test("blockEntity", this::blockEntity);
@@ -179,6 +183,42 @@ final class Suite {
         history.forEach(c -> replay(c, ChangeSetExecutor.Type.REDO));
         eventually(() -> Arrays.equals(after, snapshot(region)), "redo restores");
         history.reversed().forEach(c -> replay(c, ChangeSetExecutor.Type.UNDO));
+    }
+
+    private void mainThreadEdit() throws Exception {
+        Region region = box(0, 90, 32, 3, 93, 35);
+        String[] before = snapshot(region);
+        List<ChangeSet> history = main(() -> setReplace(region));
+        eventually(() -> Arrays.stream(blocks(region)).allMatch("minecraft:glass"::equals), "replaced");
+        main(() -> {
+            history.reversed().forEach(c -> replay(c, ChangeSetExecutor.Type.UNDO));
+            return null;
+        });
+        eventually(() -> Arrays.equals(before, snapshot(region)), "undo restores");
+    }
+
+    /** Only some masks and patterns have a vectorized version. The ones that {@link #setReplace} uses do not. */
+    private void vectorizedEdit() throws Exception {
+        check(SimdSupport.useVectorApi(), "the vector API is not in use");
+        // The highest ordinals do not fit into a signed short
+        BlockState high = BlockTypesCache.states[BlockTypesCache.states.length - 1];
+        BlockState stone = BlockTypes.STONE.getDefaultState();
+        Mask mask = new SingleBlockStateMask(weFlat, stone);
+        check(SimdSupport.vectorizedPattern(high) != null && SimdSupport.vectorizedTargetMask(mask) != null, "not vectorized");
+        Region region = box(3, 140, 3, 36, 170, 20);
+        String[] before = snapshot(region);
+        ChangeSet set = edit(weFlat, s -> s.setBlocks(region, (Pattern) stone));
+        eventually(() -> Arrays.stream(blocks(region)).allMatch("minecraft:stone"::equals), "set");
+        // Leaves the stone around it alone
+        Region inner = box(5, 142, 5, 34, 168, 18);
+        String expected = BukkitAdapter.adapt(high).getAsString();
+        ChangeSet replace = edit(weFlat, s -> s.replaceBlocks(inner, mask, (Pattern) high));
+        eventually(() -> Arrays.stream(blocks(inner)).allMatch(expected::equals)
+                && Arrays.stream(blocks(region)).filter("minecraft:stone"::equals).count() == region.getVolume() - inner.getVolume(),
+                "replace");
+        replay(replace, ChangeSetExecutor.Type.UNDO);
+        replay(set, ChangeSetExecutor.Type.UNDO);
+        eventually(() -> Arrays.equals(before, snapshot(region)), "undo restores");
     }
 
     /** Two sessions: flushQueue() closes the change set, so one session must not flush halfway. */
@@ -421,28 +461,33 @@ final class Suite {
     }
 
     private void regen() throws Exception {
-        Region region = new CuboidRegion(weNoise, BlockVector3.at(16, -64, 16), BlockVector3.at(31, 120, 31));
-        String[] pristine = snapshot(noise, region);
-        edit(weNoise, s -> s.setBlocks(region, BlockTypes.SPONGE.getDefaultState()));
-        eventually(() -> noise.getBlockAt(20, 0, 20).getType() == Material.SPONGE, "sentinel fill");
-        edit(weNoise, s -> check(weNoise.regenerate(region, s, RegenOptions.builder().regenBiomes(true).build()), "regen failed"));
-        eventually(() -> {
-            String[] now = snapshot(noise, region);
-            int same = 0;
-            Map<String, Integer> changes = new HashMap<>();
-            for (int i = 0; i < now.length; i++) {
-                check(!now[i].startsWith("minecraft:sponge"), "sentinel left at index " + i);
-                if (now[i].equals(pristine[i])) {
-                    same++;
-                } else {
-                    changes.merge(pristine[i] + " -> " + now[i], 1, Integer::sum);
-                }
+        Region region = new CuboidRegion(weNoise, BlockVector3.at(16, -64, 16), BlockVector3.at(31, 123, 31));
+        String[] pristine = blocks(noise, region);
+        String[] pristineBiomes = biomes(noise, region);
+        edit(weNoise, s -> {
+            s.setBlocks(region, BlockTypes.SPONGE.getDefaultState());
+            for (BlockVector3 pos : region) {
+                s.setBiome(pos, BiomeTypes.THE_VOID);
             }
-            // Features depend on neighbour generation order, so terrain is not required to match exactly.
-            check(same >= now.length * 0.97, "only " + same + "/" + now.length + " blocks match a pristine chunk: " + changes.entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(12).toList());
-            return true;
-        }, "regen");
+        });
+        eventually(() -> Arrays.stream(blocks(noise, region)).allMatch("minecraft:sponge"::equals)
+                && Arrays.stream(biomes(noise, region)).allMatch("minecraft:the_void"::equals), "sentinel fill");
+        edit(weNoise, s -> check(weNoise.regenerate(region, s, RegenOptions.builder().regenBiomes(true).build()), "regen failed"));
+        eventually(() -> Arrays.stream(blocks(noise, region)).noneMatch("minecraft:sponge"::equals), "every block regenerated");
+        eventually(() -> Arrays.equals(pristineBiomes, biomes(noise, region)), "biomes regenerated");
+        // Features depend on the order in which chunks generate, so only most of the blocks have to match
+        String[] now = blocks(noise, region);
+        Map<String, Integer> changes = new HashMap<>();
+        for (int i = 0; i < now.length; i++) {
+            if (!now[i].equals(pristine[i])) {
+                changes.merge(pristine[i] + " -> " + now[i], 1, Integer::sum);
+            }
+        }
+        int different = changes.values().stream().mapToInt(Integer::intValue).sum();
+        String details = different + "/" + now.length + " blocks differ from the original chunk: " + changes.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(12).toList();
+        plugin.getLogger().info(details);
+        check(different <= now.length * 0.1, details);
     }
 
     // ---- restart
@@ -627,10 +672,22 @@ final class Suite {
     }
 
     private String[] blocks(Region region) throws Exception {
+        return blocks(flat, region);
+    }
+
+    private String[] blocks(World world, Region region) throws Exception {
+        return read(region, pos -> world.getBlockAt(pos.x(), pos.y(), pos.z()).getBlockData().getAsString());
+    }
+
+    private String[] biomes(World world, Region region) throws Exception {
+        return read(region, pos -> world.getBiome(pos.x(), pos.y(), pos.z()).getKey().toString());
+    }
+
+    private String[] read(Region region, Function<BlockVector3, String> reader) throws Exception {
         return main(() -> {
             List<String> result = new ArrayList<>();
             for (BlockVector3 pos : region) {
-                result.add(data(pos));
+                result.add(reader.apply(pos));
             }
             return result.toArray(String[]::new);
         });

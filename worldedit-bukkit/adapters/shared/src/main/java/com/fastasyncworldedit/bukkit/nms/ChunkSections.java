@@ -81,12 +81,19 @@ final class ChunkSections extends NMSAdapter {
         return setSectionAtomic(level.getWorld().getName(), chunk, sections, expected, value, layer);
     }
 
-    static void setBiomes(LevelChunkSection section, PalettedContainer<Holder<Biome>> biomes) {
-        try {
-            BIOMES.set(section, biomes);
-        } catch (IllegalAccessException e) {
-            LOGGER.error("Could not set biomes to chunk section", e);
-        }
+    /**
+     * Replace the biomes of a section, waiting for chunk packets that are being created.
+     */
+    static void setBiomes(ServerLevel level, IntPair chunk, LevelChunkSection section, PalettedContainer<Holder<Biome>> biomes) {
+        writeSection(level.getWorld().getName(), chunk, () -> {
+            try {
+                BIOMES.set(section, biomes);
+                return true;
+            } catch (IllegalAccessException e) {
+                LOGGER.error("Could not set biomes to chunk section", e);
+                return false;
+            }
+        });
     }
 
     /**

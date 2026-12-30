@@ -477,7 +477,8 @@ public final class PaperweightFaweAdapter extends FaweAdapter<net.minecraft.nbt.
     @Override
     public BiomeType getBiome(Location location) {
         ServerLevel level = getServerLevel(location.getWorld());
-        int y = location.getBlockY();
+        // Like vanilla, continue the biomes of the lowest and highest blocks outside of the world
+        int y = Math.clamp(location.getBlockY(), level.getMinY(), level.getMaxY());
         LevelChunk chunk = level.getChunk(location.getBlockX() >> 4, location.getBlockZ() >> 4);
         LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(y));
         return SectionBiomes.get(section.getBiomes(), location.getBlockX(), y, location.getBlockZ(), level);

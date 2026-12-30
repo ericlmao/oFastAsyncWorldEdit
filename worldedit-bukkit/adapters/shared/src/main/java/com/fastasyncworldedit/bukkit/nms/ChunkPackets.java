@@ -51,21 +51,30 @@ final class ChunkPackets extends NMSAdapter {
         }
         MinecraftServer.getServer().execute(() -> {
             try {
-                // The last argument applies the anti-xray settings of the server
-                ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(
-                        levelChunk,
-                        level.getLightEngine(),
-                        null,
-                        null,
-                        true
-                );
+                ClientboundLevelChunkWithLightPacket obfuscated = null;
+                ClientboundLevelChunkWithLightPacket plain = null;
                 for (ServerPlayer player : level.getChunkSource().chunkMap.getPlayers(levelChunk.getPos(), false)) {
-                    player.connection.send(packet);
+                    // Players can have the permission to bypass anti-xray
+                    if (level.chunkPacketBlockController.shouldModify(player, levelChunk)) {
+                        if (obfuscated == null) {
+                            obfuscated = createPacket(level, levelChunk, true);
+                        }
+                        player.connection.send(obfuscated);
+                    } else {
+                        if (plain == null) {
+                            plain = createPacket(level, levelChunk, false);
+                        }
+                        player.connection.send(plain);
+                    }
                 }
             } finally {
                 endChunkPacketSend(worldName, pair, lockHolder);
             }
         });
+    }
+
+    private static ClientboundLevelChunkWithLightPacket createPacket(ServerLevel level, LevelChunk chunk, boolean antiXray) {
+        return new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, antiXray);
     }
 
     static void sendFakeBlockEntity(Player player, BlockVector3 pos, TileEntityBlock tileEntityBlock, LinCompoundTag nbtData) {

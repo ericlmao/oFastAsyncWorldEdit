@@ -323,7 +323,7 @@ final class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, Le
                     return;
                 }
             }
-            ChunkSections.setBiomes(existing, SectionBiomes.withChanges(existing.getBiomes(), sectionBiomes, biomes));
+            ChunkSections.setBiomes(serverLevel, chunkPos, existing, SectionBiomes.withChanges(existing.getBiomes(), sectionBiomes, biomes));
         }
     }
 
@@ -348,14 +348,10 @@ final class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, Le
             // Don't attempt to tick section whilst we're editing
             if (existing != null) {
                 ChunkSections.clearCounts(existing);
+                // History and the merge below have to use the blocks that are in the world right now
+                refreshCache(layer, existing, nmsChunk);
             }
-
-            if (copy != null) {
-                copy.storeSection(index, load(layer).clone());
-                if (sectionBiomes != null) {
-                    copy.storeBiomes(index, biomesOf(existing));
-                }
-            }
+            storeHistory(copy, layer, existing, sectionBiomes != null);
 
             if (existing == null) {
                 if (createSection(layer, merged, sectionBiomes, nmsChunk)) {
@@ -366,11 +362,12 @@ final class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, Le
                     logNullSection(index);
                     return;
                 }
+                refreshCache(layer, existing, nmsChunk);
+                storeHistory(copy, layer, existing, sectionBiomes != null);
             }
 
             //ensure that the server doesn't try to tick the chunksection while we're editing it. (Again)
             ChunkSections.clearCounts(existing);
-            refreshCache(layer, existing, nmsChunk);
 
             PalettedContainerRO<Holder<Biome>> existingBiomes = existing.getBiomes();
             PalettedContainer<Holder<Biome>> newBiomes = sectionBiomes != null
@@ -389,6 +386,22 @@ final class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, Le
             } else {
                 logNullSection(index);
             }
+        }
+    }
+
+    private void storeHistory(
+            @Nullable PaperweightGetBlocks_Copy copy,
+            int layer,
+            @Nullable LevelChunkSection existing,
+            boolean withBiomes
+    ) {
+        if (copy == null) {
+            return;
+        }
+        int index = layer - getMinSectionPosition();
+        copy.storeSection(index, load(layer).clone());
+        if (withBiomes) {
+            copy.storeBiomes(index, biomesOf(existing));
         }
     }
 

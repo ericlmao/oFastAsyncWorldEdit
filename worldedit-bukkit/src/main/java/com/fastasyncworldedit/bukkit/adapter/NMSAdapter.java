@@ -11,6 +11,7 @@ import com.sk89q.worldedit.world.block.BlockTypesCache;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.StampedLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
 public class NMSAdapter implements FAWEPlatformAdapterImpl {
@@ -130,8 +131,20 @@ public class NMSAdapter implements FAWEPlatformAdapterImpl {
         if (layer < 0 || layer >= sections.length) {
             return false;
         }
+        return writeSection(worldName, pair, () -> ReflectionUtils.compareAndSet(sections, expected, value, layer));
+    }
+
+    /**
+     * Change what a chunk packet contains, without a packet of FAWE being created at the same time. Waits for a packet that is
+     * being created. Uses the same lock as {@link #setSectionAtomic}, so the two must not be nested.
+     *
+     * @param write the change to make
+     * @return the result of the change
+     */
+    protected static boolean writeSection(String worldName, IntPair pair, BooleanSupplier write) {
+        // Packets are created on the main thread
         if (Fawe.isMainThread()) {
-            return ReflectionUtils.compareAndSet(sections, expected, value, layer);
+            return write.getAsBoolean();
         }
         StampLockHolder holder = new StampLockHolder();
         ConcurrentHashMap<IntPair, ChunkSendLock> chunks = FaweBukkitWorld.getWorldSendingChunksMap(worldName);
@@ -150,7 +163,7 @@ public class NMSAdapter implements FAWEPlatformAdapterImpl {
             if (holder.stamp == 0) {
                 holder.stamp = holder.chunkLock.lock.writeLock();
             }
-            return ReflectionUtils.compareAndSet(sections, expected, value, layer);
+            return write.getAsBoolean();
         } finally {
             chunks = FaweBukkitWorld.getWorldSendingChunksMap(worldName);
             chunks.computeIfPresent(pair, (k, lock) -> {
@@ -207,8 +220,9 @@ public class NMSAdapter implements FAWEPlatformAdapterImpl {
                 throw new IllegalStateException("SENDING_CHUNKS stored lock does not equal lock attempted to be unlocked?!");
             }
             lock.lock.unlockRead(lockHolder.stamp);
-            // Do not continue to store the lock if we may not need it (i.e. chunk has been sent, may not be sent again)
-            return null;
+            // Do not continue to store the lock if we may not need it (i.e. chunk has been sent, may not be sent again). A writer
+            // that waits for this lock expects to find it again though.
+            return lock.writeWaiting ? lock : null;
         });
     }
 
