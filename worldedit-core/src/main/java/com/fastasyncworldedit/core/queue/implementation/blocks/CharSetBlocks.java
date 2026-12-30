@@ -7,6 +7,8 @@ import com.fastasyncworldedit.core.math.BlockVector3ChunkMap;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
 import com.fastasyncworldedit.core.queue.IChunkSet;
 import com.fastasyncworldedit.core.queue.Pool;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.SideEffectSet;
@@ -52,7 +54,7 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
         return set;
     }
 
-    public BiomeType[][] biomes;
+    public BiomeSection[] biomes;
     public char[][] light;
     public char[][] skyLight;
     public BlockVector3ChunkMap<FaweCompoundTag> tiles;
@@ -75,19 +77,18 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
     }
 
     @Override
-    public BiomeType[][] getBiomes() {
+    @Nullable
+    public BiomeSection[] getBiomes() {
         return biomes;
     }
 
     @Override
     public BiomeType getBiomeType(int x, int y, int z) {
-        int layer;
         if (biomes == null || (y >> 4) < minSectionPosition || (y >> 4) > maxSectionPosition) {
             return null;
-        } else if (biomes[(layer = (y >> 4) - minSectionPosition)] == null) {
-            return null;
         }
-        return biomes[layer][(y & 15) >> 2 | (z >> 2) << 2 | x >> 2];
+        BiomeSection section = biomes[(y >> 4) - minSectionPosition];
+        return section == null ? null : section.get(x, y, z);
     }
 
     @Override
@@ -117,15 +118,19 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
 
     @Override
     public boolean setBiome(int x, int y, int z, BiomeType biome) {
+        if (biome == null && !hasBiomes(y >> 4)) {
+            return true; // nothing to unset
+        }
         updateSectionIndexRange(y >> 4);
         int layer = (y >> 4) - minSectionPosition;
         if (biomes == null) {
-            biomes = new BiomeType[sectionCount][];
-            biomes[layer] = new BiomeType[64];
-        } else if (biomes[layer] == null) {
-            biomes[layer] = new BiomeType[64];
+            biomes = new BiomeSection[sectionCount];
         }
-        biomes[layer][(y & 12) << 2 | (z & 12) | (x & 12) >> 2] = biome;
+        BiomeSection section = biomes[layer];
+        if (section == null) {
+            section = biomes[layer] = new BiomeSection(BiomeResolution.current());
+        }
+        section.set(x, y, z, biome);
         return true;
     }
 
@@ -363,18 +368,7 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
                 System.arraycopy(blocks[i], 0, blocksCopy[i], 0, FaweCache.INSTANCE.BLOCKS_PER_LAYER);
             }
         }
-        BiomeType[][] biomesCopy;
-        if (biomes == null) {
-            biomesCopy = null;
-        } else {
-            biomesCopy = new BiomeType[sectionCount][];
-            for (int i = 0; i < sectionCount; i++) {
-                if (biomes[i] != null) {
-                    biomesCopy[i] = new BiomeType[biomes[i].length];
-                    System.arraycopy(biomes[i], 0, biomesCopy[i], 0, biomes[i].length);
-                }
-            }
-        }
+        BiomeSection[] biomesCopy = createBiomesCopy(biomes, sectionCount);
         char[][] lightCopy = createLightCopy(light, sectionCount);
         char[][] skyLightCopy = createLightCopy(skyLight, sectionCount);
         return new ThreadUnsafeCharBlocks(
@@ -406,6 +400,19 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
     @Override
     public SideEffectSet getSideEffectSet() {
         return sideEffectSet;
+    }
+
+    static BiomeSection[] createBiomesCopy(BiomeSection[] biomes, int sectionCount) {
+        if (biomes == null) {
+            return null;
+        }
+        BiomeSection[] biomesCopy = new BiomeSection[sectionCount];
+        for (int i = 0; i < sectionCount; i++) {
+            if (biomes[i] != null) {
+                biomesCopy[i] = biomes[i].copy();
+            }
+        }
+        return biomesCopy;
     }
 
     static char[][] createLightCopy(char[][] lightArr, int sectionCount) {
@@ -466,7 +473,7 @@ public class CharSetBlocks extends CharBlocks implements IChunkSet {
         blocks = tmpBlocks;
         sectionLocks = tmpSectionLocks;
         if (biomes != null) {
-            BiomeType[][] tmpBiomes = new BiomeType[sectionCount][64];
+            BiomeSection[] tmpBiomes = new BiomeSection[sectionCount];
             System.arraycopy(biomes, 0, tmpBiomes, destPos, biomes.length);
             biomes = tmpBiomes;
         }

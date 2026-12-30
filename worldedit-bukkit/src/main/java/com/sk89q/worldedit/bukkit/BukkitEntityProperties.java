@@ -40,26 +40,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Tameable;
-import org.bukkit.entity.Villager;
 import org.bukkit.entity.WaterMob;
 import org.bukkit.entity.minecart.ExplosiveMinecart;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
 class BukkitEntityProperties implements EntityProperties {
-
-    private static final boolean HAS_ABSTRACT_VILLAGER;
-
-    static {
-        boolean temp;
-        try {
-            Class.forName("org.bukkit.entity.AbstractVillager");
-            temp = true;
-        } catch (ClassNotFoundException e) {
-            temp = false;
-        }
-        HAS_ABSTRACT_VILLAGER = temp;
-    }
 
     private final Entity entity;
 
@@ -135,10 +121,7 @@ class BukkitEntityProperties implements EntityProperties {
 
     @Override
     public boolean isNPC() {
-        if (HAS_ABSTRACT_VILLAGER) {
-            return entity instanceof AbstractVillager;
-        }
-        return entity instanceof Villager;
+        return entity instanceof AbstractVillager;
     }
 
     @Override

@@ -931,10 +931,18 @@ public class LocalSession implements TextureHolder {
                     }
                 } catch (EmptyClipboardException ignored) {
                 }
-                DiskOptimizedClipboard doc = Fawe.instance().submitUUIDKeyQueuedTask(
-                        uuid,
-                        () -> DiskOptimizedClipboard.loadFromFile(file)
-                ).get();
+                DiskOptimizedClipboard doc;
+                try {
+                    doc = Fawe.instance().submitUUIDKeyQueuedTask(
+                            uuid,
+                            () -> DiskOptimizedClipboard.loadFromFile(file)
+                    ).get();
+                } catch (ExecutionException e) {
+                    if (e.getCause() instanceof FaweClipboardVersionMismatchException mismatch) {
+                        throw mismatch;
+                    }
+                    throw e;
+                }
                 Clipboard clip = doc.toClipboard();
                 ClipboardHolder holder = new ClipboardHolder(clip);
                 setClipboard(holder);

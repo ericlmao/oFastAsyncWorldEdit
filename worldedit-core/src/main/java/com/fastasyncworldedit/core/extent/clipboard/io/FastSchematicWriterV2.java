@@ -1,6 +1,7 @@
 package com.fastasyncworldedit.core.extent.clipboard.io;
 
 import com.fastasyncworldedit.core.Fawe;
+import com.fastasyncworldedit.core.extent.clipboard.ClipboardBiomes;
 import com.fastasyncworldedit.core.function.visitor.Order;
 import com.fastasyncworldedit.core.internal.io.FaweOutputStream;
 import com.fastasyncworldedit.core.jnbt.streamer.IntValueReader;
@@ -285,7 +286,7 @@ public class FastSchematicWriterV2 implements ClipboardWriter {
             int z0 = min.z() + z;
             for (int x = 0; x < width; x++, i++) {
                 int x0 = min.x() + x;
-                BiomeType biome = clipboard.getBiome(mutable.setComponents(x0, min.y(), z0));
+                BiomeType biome = ClipboardBiomes.getOrDefault(clipboard, mutable.setComponents(x0, min.y(), z0));
                 task.applyInt(i, biome.getInternalId());
             }
         }

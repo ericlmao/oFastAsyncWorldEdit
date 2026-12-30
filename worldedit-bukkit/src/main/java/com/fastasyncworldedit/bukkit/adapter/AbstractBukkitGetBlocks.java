@@ -152,13 +152,19 @@ public abstract class AbstractBukkitGetBlocks<ServerLevel, LevelChunk> extends C
 
             // Chain the sync tasks and the callback
             Callable<Future<?>> chain = () -> {
-                try {
-                    // Run the sync tasks
-                    for (Runnable task : syncTasks) {
-                        if (task != null) {
-                            task.run();
-                        }
+                // Run the sync tasks. The blocks are in the world already, so a failure must not keep the others, sending the
+                // chunk and the history from running.
+                for (Runnable task : syncTasks) {
+                    if (task == null) {
+                        continue;
                     }
+                    try {
+                        task.run();
+                    } catch (Throwable e) {
+                        LOGGER.error("Error performing final chunk calling at {},{}", chunkX, chunkZ, e);
+                    }
+                }
+                try {
                     if (callback != null) {
                         return queueHandler.async(callback, null);
                     } else if (finalizer != null) {

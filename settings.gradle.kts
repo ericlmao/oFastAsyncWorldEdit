@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import kotlin.system.exitProcess
 
 pluginManagement {
@@ -12,6 +13,7 @@ pluginManagement {
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
+
 dependencyResolutionManagement {
     repositories {
         maven {
@@ -55,9 +57,13 @@ includeBuild("build-logic")
 
 include("worldedit-libs")
 
-listOf("1_21", "1_21_4", "1_21_5", "1_21_6", "1_21_9", "1_21_11", "26.1", "26.2", "26.3").forEach {
-    include("worldedit-bukkit:adapters:adapter-$it")
+// build-logic is not available in the settings script, see buildlogic.MinecraftTarget for the full model
+val minecraftVersions = providers.fileContents(layout.settingsDirectory.file("gradle/minecraft-versions.json")).asText.get()
+(JsonSlurper().parseText(minecraftVersions) as List<*>).forEach {
+    include("worldedit-bukkit:adapters:adapter-${(it as Map<*, *>)["id"]}")
 }
+
+include("worldedit-bukkit:compat-test")
 
 listOf("bukkit", "core", "cli").forEach {
     include("worldedit-libs:$it")

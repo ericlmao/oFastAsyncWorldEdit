@@ -240,6 +240,7 @@ public class DiskStorageHistory extends FaweStreamChangeSet {
                     osBD = null;
                 }
                 if (osBIO != null) {
+                    finishBiomeStream();
                     osBIO.close();
                     osBIO = null;
                 }
@@ -393,7 +394,7 @@ public class DiskStorageHistory extends FaweStreamChangeSet {
         try {
             return MainUtil.getCompressedIS(new FileInputStream(bioFile));
         } catch (IOException e) {
-            LOGGER.error("Could not load biome history file {}", bdFile);
+            LOGGER.error("Could not load biome history file {}", bioFile);
             throw e;
         }
     }

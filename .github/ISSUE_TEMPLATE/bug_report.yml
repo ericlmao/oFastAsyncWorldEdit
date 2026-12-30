@@ -17,7 +17,6 @@ body:
       multiple: false
       options:
         - Paper
-        - Spigot
     validations:
       required: true
 
@@ -27,17 +26,13 @@ body:
       description: Which server version version you using? If your server version is not listed, it is not supported. Update to a supported version first.
       multiple: false
       options:
+        - '26.4.1'
+        - '26.4'
         - '26.3'
         - '26.2'
         - '26.1.2'
-        - '1.21.11'
-        - '1.21.10'
-        - '1.21.8'
-        - '1.21.7'
-        - '1.21.6'
-        - '1.21.5'
-        - '1.21.4'
-        - '1.21.1'
+        - '26.1.1'
+        - '26.1'
     validations:
       required: true
 

@@ -202,8 +202,8 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
     public Stream<Snapshot> getSnapshots(String worldName) throws IOException {
         /*
          There are a few possible snapshot formats we accept:
-           - a world directory, identified by <worldName>/level.dat
-           - a directory with the world name, but no level.dat
+           - a world directory, identified by <worldName>/level.dat or <worldName>/region
+           - a directory with the world name, but neither of them
              - inside must be a timestamped directory/archive, which then has one of the two world
                formats inside of it!
            - a world archive, identified by <worldName>.ext
@@ -225,7 +225,7 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
                     String fileName = SafeFiles.canonicalFileName(entry);
                     if (fileName.equals(worldName)
                             && Files.isDirectory(entry)
-                            && !Files.exists(entry.resolve("level.dat"))) {
+                            && !isWorldDirectory(entry)) {
                         // world dir with timestamp entries
                         return listTimestampedEntries(worldName, entry)
                                 .map(id -> worldName + "/" + id);
@@ -278,9 +278,15 @@ public class FileSystemSnapshotDatabase implements SnapshotDatabase {
                 .filter(Objects::nonNull);
     }
 
+    //FAWE start - Since Minecraft 26.1 only the level folder has a level.dat, the folder of a dimension just has the regions
+    private static boolean isWorldDirectory(Path entry) {
+        return Files.exists(entry.resolve("level.dat")) || Files.isDirectory(entry.resolve("region"));
+    }
+    //FAWE end
+
     private String getWorldEntry(String worldName, Path entry) throws IOException {
         String fileName = SafeFiles.canonicalFileName(entry);
-        if (fileName.equals(worldName) && Files.exists(entry.resolve("level.dat"))) {
+        if (fileName.equals(worldName) && isWorldDirectory(entry)) {
             // world directory
             return worldName;
         }

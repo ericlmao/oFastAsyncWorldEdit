@@ -112,7 +112,7 @@ public class BiomeMask extends AbstractExtentMask {
     public boolean test(BlockVector3 vector) {
         //FAWE start - avoid HashSet usage
         BiomeType biome = vector.getBiome(getExtent());
-        return biomes[biome.getInternalId()];
+        return biome != null && biomes[biome.getInternalId()];
         //FAWE end
     }
 
@@ -131,7 +131,7 @@ public class BiomeMask extends AbstractExtentMask {
     @Override
     public boolean test(Extent extent, BlockVector3 position) {
         BiomeType biome = getExtent().getBiome(position);
-        return biomes[biome.getInternalId()];
+        return biome != null && biomes[biome.getInternalId()];
     }
     //FAWE end
 

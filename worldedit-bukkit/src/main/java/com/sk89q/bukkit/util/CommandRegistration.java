@@ -19,8 +19,6 @@
 
 package com.sk89q.bukkit.util;
 
-import com.fastasyncworldedit.bukkit.util.PaperSupport;
-import com.sk89q.util.ReflectionUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -28,11 +26,7 @@ import org.bukkit.command.CommandMap;
 import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.plugin.Plugin;
 
-import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 public class CommandRegistration {
 
@@ -96,42 +90,14 @@ public class CommandRegistration {
             return fallbackCommands;
         }
 
-        CommandMap commandMap = PaperSupport.isPaper() ? Bukkit.getCommandMap() : ReflectionUtil.getField(plugin.getServer().getPluginManager(), "commandMap");
-        if (commandMap == null) {
-            Bukkit.getServer().getLogger().severe(plugin.getDescription().getName()
-                    + ": Could not retrieve server CommandMap");
-            throw new IllegalStateException("Failed to retrieve command map, make sure you are running supported server software");
-        } else {
-            serverCommandMap = commandMap;
-        }
-        return commandMap;
+        serverCommandMap = Bukkit.getCommandMap();
+        return serverCommandMap;
     }
 
     public boolean unregisterCommands() {
-        CommandMap commandMap = getCommandMap();
-        List<String> toRemove = new ArrayList<>();
-        Map<String, org.bukkit.command.Command> knownCommands = ReflectionUtil.getField(commandMap, "knownCommands");
-        Set<String> aliases = ReflectionUtil.getField(commandMap, "aliases");
-        if (knownCommands == null || aliases == null) {
-            return false;
-        }
-        for (Iterator<org.bukkit.command.Command> i = knownCommands.values().iterator(); i.hasNext(); ) {
-            org.bukkit.command.Command cmd = i.next();
-            if (cmd instanceof DynamicPluginCommand && ((DynamicPluginCommand) cmd).getOwner().equals(executor)) {
-                i.remove();
-                for (String alias : cmd.getAliases()) {
-                    org.bukkit.command.Command aliasCmd = knownCommands.get(alias);
-                    if (cmd.equals(aliasCmd)) {
-                        aliases.remove(alias);
-                        toRemove.add(alias);
-                    }
-                }
-            }
-        }
-        for (String string : toRemove) {
-            knownCommands.remove(string);
-        }
-        return true;
+        // Covers the aliases and the "plugin:command" labels too, they are entries of their own
+        return getCommandMap().getKnownCommands().values().removeIf(command ->
+                command instanceof DynamicPluginCommand dynamicCommand && dynamicCommand.getOwner().equals(executor));
     }
 
 }

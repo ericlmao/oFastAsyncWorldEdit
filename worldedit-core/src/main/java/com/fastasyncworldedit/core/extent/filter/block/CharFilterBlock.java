@@ -185,12 +185,12 @@ public class CharFilterBlock extends ChunkFilterBlock {
 
     @Override
     public void setBiome(BiomeType biome) {
-        set.setBiome(x, y, z, biome);
+        set.setBiome(x, yy + y, z, biome);
     }
 
     @Override
     public BiomeType getBiome() {
-        return get.getBiomeType(x, y, z);
+        return get.getBiomeType(x, yy + y, z);
     }
 
     @Override

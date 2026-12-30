@@ -91,6 +91,11 @@ public class TransformExtent extends BlockTransformExtent {
     }
 
     @Override
+    public BiomeType getBiome(BlockVector3 position) {
+        return super.getBiome(getPos(position));
+    }
+
+    @Override
     public BiomeType getBiomeType(int x, int y, int z) {
         BlockVector3 p = getPos(x, y, z);
         return super.getBiomeType(p.x(), p.y(), p.z());
@@ -109,6 +114,11 @@ public class TransformExtent extends BlockTransformExtent {
     public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 location, B block)
             throws WorldEditException {
         return super.setBlock(getPos(location), transformInverse(block));
+    }
+
+    @Override
+    public boolean setBiome(BlockVector3 position, BiomeType biome) {
+        return super.setBiome(getPos(position), biome);
     }
 
     @Override

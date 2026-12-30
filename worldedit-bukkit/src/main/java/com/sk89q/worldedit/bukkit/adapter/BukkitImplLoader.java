@@ -19,177 +19,147 @@
 
 package com.sk89q.worldedit.bukkit.adapter;
 
-import com.fastasyncworldedit.bukkit.util.MinecraftVersion;
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.google.gson.reflect.TypeToken;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
-import com.sk89q.worldedit.util.io.Closer;
 import org.apache.logging.log4j.Logger;
 
-import java.io.File;
 import java.io.IOException;
-import java.net.URL;
-import java.util.ArrayList;
-import java.util.Enumeration;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
-import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
+import java.util.Optional;
+import javax.annotation.Nullable;
 
 /**
- * Loads Bukkit implementation adapters.
+ * Loads the Bukkit implementation adapter for the running server.
+ * <p>
+ * The adapters in this build are listed in {@value #INDEX}, which is a copy of {@code gradle/minecraft-versions.json}.
+ * {@code -Dworldedit.bukkit.adapter=<class name>} overrides the choice.
  */
+//FAWE start - select the adapter by data version instead of scanning the jar and trying every class
 public class BukkitImplLoader {
 
+    /**
+     * System property naming an adapter class to use instead of the one matching the server version.
+     */
+    public static final String OVERRIDE_PROPERTY = "worldedit.bukkit.adapter";
+
     private static final Logger LOGGER = LogManagerCompat.getLogger();
-    private final List<String> adapterCandidates = new ArrayList<>();
-    private final String minorMCVersion = String.valueOf(MinecraftVersion.getCurrent().getMinor());
-    private int zeroth = 0;
-    private String customCandidate;
+    private static final String INDEX = "/fawe-adapters.json";
+    private static final String SUPPORT_HINT = """
+            There will be no support for block properties, block and entity NBT, biomes or fast block placement.
+            Update FastAsyncWorldEdit and your server, and check that they support the same Minecraft version.""";
 
-    private static final String SEARCH_PACKAGE = "com.sk89q.worldedit.bukkit.adapter.impl.fawe";
-    private static final String SEARCH_PACKAGE_DOT = SEARCH_PACKAGE + ".";
-    private static final String SEARCH_PATH = SEARCH_PACKAGE.replace(".", "/");
-    private static final String CLASS_SUFFIX = ".class";
-
-    private static final String LOAD_ERROR_MESSAGE =
-            //FAWE start - exchange WorldEdit to FAWE & suggest to update Fawe & the server software
-            "\n**********************************************\n"
-                    + "** This FastAsyncWorldEdit version does not fully support your version of Bukkit.\n"
-                    + "** You can fix this by:\n"
-                    + "** - Updating your server version (Check /version to see how many versions you are behind)\n** - Updating FAWE\n"
-                    + "**\n" + "** When working with blocks or undoing, chests will be empty, signs\n"
-                    + "** will be blank, and so on. There will be no support for entity\n"
-                    + "** and block property-related functions.\n"
-                    + "**********************************************\n";
-    //FAWE end
+    private final int dataVersion;
+    private final List<AdapterTarget> targets;
+    @Nullable
+    private final String override;
 
     /**
-     * Create a new instance.
-     */
-    public BukkitImplLoader() {
-        addDefaults();
-    }
-
-    /**
-     * Add default candidates, such as any defined with
-     * {@code -Dworldedit.bukkit.adapter}.
-     */
-    private void addDefaults() {
-        String className = System.getProperty("worldedit.bukkit.adapter");
-        if (className != null) {
-            customCandidate = className;
-            zeroth = 1;
-            adapterCandidates.add(className);
-            LOGGER.info("-Dworldedit.bukkit.adapter used to add " + className + " to the list of available Bukkit adapters");
-        }
-    }
-
-    /**
-     * Search the given JAR for candidate implementations.
+     * Create a loader for the adapters in this build.
      *
-     * @param file the file
-     * @throws IOException thrown on I/O error
+     * @param dataVersion the data version of the running server
+     * @throws AdapterLoadException if the list of adapters is missing or invalid
      */
-    public void addFromJar(File file) throws IOException {
-        Closer closer = Closer.create();
-        JarFile jar = closer.register(new JarFile(file));
-        try {
-            Enumeration<JarEntry> entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry jarEntry = entries.nextElement();
+    public BukkitImplLoader(int dataVersion) throws AdapterLoadException {
+        this(dataVersion, readIndex(), System.getProperty(OVERRIDE_PROPERTY));
+    }
 
-                String className = jarEntry.getName().replaceAll("[/\\\\]+", ".");
-
-                if (!className.startsWith(SEARCH_PACKAGE_DOT) || jarEntry.isDirectory()) {
-                    continue;
-                }
-
-                int beginIndex = 0;
-                int endIndex = className.length() - CLASS_SUFFIX.length();
-                className = className.substring(beginIndex, endIndex);
-                if (className.contains(minorMCVersion)) {
-                    adapterCandidates.add(zeroth, className);
-                } else {
-                    adapterCandidates.add(className);
-                }
-            }
-        } finally {
-            closer.close();
-        }
+    BukkitImplLoader(int dataVersion, List<AdapterTarget> targets, @Nullable String override) {
+        this.dataVersion = dataVersion;
+        this.targets = List.copyOf(targets);
+        this.override = override;
     }
 
     /**
-     * Search for classes stored as separate files available via the given
-     * class loader.
-     *
-     * @param classLoader the class loader
-     * @throws IOException thrown on error
-     */
-    public void addFromPath(ClassLoader classLoader) throws IOException {
-        Enumeration<URL> resources = classLoader.getResources(SEARCH_PATH);
-        while (resources.hasMoreElements()) {
-            File file = new File(resources.nextElement().getFile());
-            addFromPath(file);
-        }
-    }
-
-    /**
-     * Search for classes stored as separate files available via the given
-     * path.
-     *
-     * @param file the path
-     */
-    private void addFromPath(File file) {
-        String resource = SEARCH_PACKAGE_DOT + file.getName();
-        if (file.isDirectory()) {
-            File[] files = file.listFiles();
-            if (files != null) {
-                for (File child : files) {
-                    addFromPath(child);
-                }
-            }
-        } else if (resource.endsWith(CLASS_SUFFIX)) {
-            int beginIndex = 0;
-            int endIndex = resource.length() - CLASS_SUFFIX.length();
-            String className = resource.substring(beginIndex, endIndex);
-            if (className.contains(minorMCVersion)) {
-                adapterCandidates.add(zeroth, className);
-            } else {
-                adapterCandidates.add(className);
-            }
-        }
-    }
-
-    /**
-     * Iterate through the list of candidates and load an adapter.
+     * Load the adapter for the running server.
      *
      * @return an adapter
-     * @throws AdapterLoadException thrown if no adapter could be found
+     * @throws AdapterLoadException thrown if no adapter supports the server, or if the matching adapter fails to load
      */
-    public BukkitImplAdapter loadAdapter() throws AdapterLoadException {
-        // FAWE - do not initialize classes on lookup
-        final ClassLoader classLoader = this.getClass().getClassLoader();
-        for (String className : adapterCandidates) {
-            try {
-                Class<?> cls = Class.forName(className, false, classLoader);
-                if (cls.isSynthetic()) {
-                    continue;
-                }
-                if (BukkitImplAdapter.class.isAssignableFrom(cls)) {
-                    return (BukkitImplAdapter) cls.newInstance();
-                }
-            } catch (ClassNotFoundException e) {
-                LOGGER.warn("Failed to load the Bukkit adapter class '" + className
-                        + "' that is not supposed to be missing", e);
-            } catch (IllegalAccessException e) {
-                LOGGER.warn("Failed to load the Bukkit adapter class '" + className
-                        + "' that is not supposed to be raising this error", e);
-            } catch (Throwable e) {
-                if (className.equals(customCandidate)) {
-                    LOGGER.warn("Failed to load the Bukkit adapter class '" + className + "'", e);
-                }
+    public BukkitImplAdapter<?> loadAdapter() throws AdapterLoadException {
+        String className = findClassName();
+        try {
+            // Do not use another adapter if this one fails: it would be compiled against different Minecraft code.
+            return Class.forName(className, true, getClass().getClassLoader())
+                    .asSubclass(BukkitImplAdapter.class)
+                    .getDeclaredConstructor()
+                    .newInstance();
+        } catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
+            throw new AdapterLoadException(
+                    "Failed to load the adapter " + className + " for data version " + dataVersion + ".\n" + SUPPORT_HINT, e);
+        }
+    }
+
+    private String findClassName() throws AdapterLoadException {
+        if (override != null) {
+            LOGGER.info("Using the adapter {} set with -D{}", override, OVERRIDE_PROPERTY);
+            return override;
+        }
+        AdapterTarget target = select(targets, dataVersion).orElseThrow(() -> new AdapterLoadException(
+                "This version of FastAsyncWorldEdit does not support your server version (data version " + dataVersion
+                        + "). Supported are " + supportedVersions() + ".\n" + SUPPORT_HINT));
+        if (dataVersion > target.dataVersion().max()) {
+            LOGGER.warn("This version of FastAsyncWorldEdit was not tested with your server version. It uses the adapter for "
+                    + "Minecraft {}. Make a backup before you edit and check for a FastAsyncWorldEdit update.", target.id());
+        }
+        return target.className();
+    }
+
+    private String supportedVersions() {
+        return String.join(", ", targets.stream().flatMap(target -> target.minecraft().stream()).toList());
+    }
+
+    /**
+     * Find the adapter for a server: the newest one that is not newer than the server. Minecraft hotfixes usually keep the
+     * internals of their release, so a server between or after the known versions uses the closest older adapter.
+     */
+    static Optional<AdapterTarget> select(List<AdapterTarget> targets, int dataVersion) {
+        return targets.stream()
+                .filter(target -> target.dataVersion().min() <= dataVersion)
+                .max(Comparator.comparingInt(target -> target.dataVersion().min()));
+    }
+
+    static List<AdapterTarget> readIndex() throws AdapterLoadException {
+        try (InputStream stream = BukkitImplLoader.class.getResourceAsStream(INDEX)) {
+            if (stream == null) {
+                throw new AdapterLoadException("The list of adapters " + INDEX + " is missing from the plugin jar");
             }
+            try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                return new Gson().fromJson(reader, new TypeToken<List<AdapterTarget>>() {
+                }.getType());
+            }
+        } catch (IOException | JsonParseException e) {
+            throw new AdapterLoadException("The list of adapters " + INDEX + " is invalid", e);
+        }
+    }
+
+    /**
+     * One entry of the adapter list.
+     *
+     * @param id          release line, for example {@code 26.4}
+     * @param minecraft   the Minecraft versions the adapter is made for
+     * @param dataVersion the data versions of these Minecraft versions
+     */
+    record AdapterTarget(String id, List<String> minecraft, DataVersionRange dataVersion) {
+
+        /**
+         * The build relocates the shared adapter classes into one package per version.
+         */
+        String className() {
+            return "com.fastasyncworldedit.bukkit.nms.v" + id.replace('.', '_') + ".PaperweightFaweAdapter";
         }
 
-        throw new AdapterLoadException(LOAD_ERROR_MESSAGE);
+    }
+
+    record DataVersionRange(int min, int max) {
+
     }
 
 }
+//FAWE end

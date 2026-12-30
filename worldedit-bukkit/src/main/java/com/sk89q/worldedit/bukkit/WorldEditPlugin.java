@@ -33,7 +33,6 @@ import com.sk89q.wepif.PermissionsResolverManager;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.WorldEdit;
-import com.sk89q.worldedit.WorldEditManifest;
 import com.sk89q.worldedit.bukkit.adapter.AdapterLoadException;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplLoader;
@@ -92,9 +91,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.jar.Attributes;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.sk89q.worldedit.internal.anvil.ChunkDeleter.DELCHUNKS_FILE_NAME;
@@ -124,7 +121,7 @@ public class WorldEditPlugin extends JavaPlugin {
     public void onLoad() {
 
         //FAWE start
-        // This is already covered by Spigot, however, a more pesky warning with a proper explanation over "Ambiguous plugin name..." can't hurt.
+        // This is already covered by Paper, however, a more pesky warning with a proper explanation over "Ambiguous plugin name..." can't hurt.
         Plugin[] plugins = Bukkit.getServer().getPluginManager().getPlugins();
         for (Plugin p : plugins) {
             if (p.getName().equals("WorldEdit")) {
@@ -136,34 +133,9 @@ public class WorldEditPlugin extends JavaPlugin {
         }
         //FAWE end
         //FAWE start
-        final Attributes attributes = WorldEditManifest.readAttributes();
-        Objects.requireNonNull(attributes, "Could not retrieve manifest attributes");
-        final String type = attributes.getValue("FAWE-Plugin-Jar-Type");
-        Objects.requireNonNull(type, "Could not determine plugin jar type");
-        if (PaperSupport.isPaper()) {
-            if (type.equals("spigot")) {
-                LOGGER.warn(
-                        """
-                                
-                                **********************************************
-                                ** You are using the Spigot-mapped FAWE jar on a modern Paper version.
-                                ** This will result in slower first-run times and wasted disk space from plugin remapping.
-                                ** Download the Paper FAWE jar from Modrinth to avoid this: https://modrinth.com/plugin/fastasyncworldedit/
-                                **********************************************"""
-                );
-            }
-        } else {
-            if (type.equals("mojang")) {
-                throw new IllegalStateException(
-                        """
-                                
-                                **********************************************
-                                ** You are attempting to run the Paper FAWE jar on a Spigot server.
-                                ** Either switch to Paper (https://papermc.io), or download the correct FAWE jar for your platform
-                                ** from Modrinth: https://modrinth.com/plugin/fastasyncworldedit/
-                                **********************************************"""
-                );
-            }
+        if (!PaperSupport.isPaper()) {
+            throw new IllegalStateException(
+                    "FastAsyncWorldEdit requires Paper or a fork of Paper. Get Paper from https://papermc.io");
         }
         //FAWE end
 
@@ -203,17 +175,6 @@ public class WorldEditPlugin extends JavaPlugin {
             ChunkDeleter.runFromFile(delChunks, true);
         }
 
-        //FAWE start - Delete obsolete DummyFawe from pre 1.14 days
-        if (this.getDataFolder().getParentFile().listFiles(file -> {
-            if (file.getName().equals("DummyFawe.jar")) {
-                file.delete();
-                return true;
-            }
-            return false;
-        }).length > 0) {
-            LOGGER.warn("DummyFawe detected and automatically deleted! This file is no longer necessary.");
-        }
-        //FAWE end
     }
 
     /**
@@ -241,10 +202,7 @@ public class WorldEditPlugin extends JavaPlugin {
 
         // Now we can register events
         getServer().getPluginManager().registerEvents(new WorldEditListener(this), this);
-        // register async tab complete, if available
-        if (PaperSupport.isPaper()) {
-            getServer().getPluginManager().registerEvents(new AsyncTabCompleteListener(), this);
-        }
+        getServer().getPluginManager().registerEvents(new AsyncTabCompleteListener(), this);
 
         if (Bukkit.getWorlds().isEmpty()) {
             setupPreWorldData();
@@ -354,18 +312,13 @@ public class WorldEditPlugin extends JavaPlugin {
 
     private void setupTags() {
         // Tags
-        try {
-            for (Tag<Material> blockTag : Bukkit.getTags(Tag.REGISTRY_BLOCKS, Material.class)) {
-                String key = blockTag.getKey().toString();
-                BlockCategory.REGISTRY.register(key, new BlockCategory(blockTag.getKey().toString()));
-            }
-            for (Tag<Material> itemTag : Bukkit.getTags(Tag.REGISTRY_ITEMS, Material.class)) {
-                String key = itemTag.getKey().toString();
-                ItemCategory.REGISTRY.register(key, new ItemCategory(itemTag.getKey().toString()));
-            }
-        } catch (NoSuchMethodError ignored) {
-            LOGGER.warn(
-                    "The version of Spigot/Paper you are using doesn't support Tags. The usage of tags with WorldEdit will not work until you update.");
+        for (Tag<Material> blockTag : Bukkit.getTags(Tag.REGISTRY_BLOCKS, Material.class)) {
+            String key = blockTag.getKey().toString();
+            BlockCategory.REGISTRY.register(key, new BlockCategory(blockTag.getKey().toString()));
+        }
+        for (Tag<Material> itemTag : Bukkit.getTags(Tag.REGISTRY_ITEMS, Material.class)) {
+            String key = itemTag.getKey().toString();
+            ItemCategory.REGISTRY.register(key, new ItemCategory(itemTag.getKey().toString()));
         }
     }
 
@@ -405,26 +358,14 @@ public class WorldEditPlugin extends JavaPlugin {
         WorldEdit worldEdit = WorldEdit.getInstance();
 
         // Attempt to load a Bukkit adapter
-        BukkitImplLoader adapterLoader = new BukkitImplLoader();
         try {
-            adapterLoader.addFromPath(getClass().getClassLoader());
-        } catch (IOException e) {
-            LOGGER.warn("Failed to search path for Bukkit adapters");
-        }
-
-        try {
-            adapterLoader.addFromJar(getFile());
-        } catch (IOException e) {
-            LOGGER.warn("Failed to search " + getFile() + " for Bukkit adapters", e);
-        }
-        try {
-            BukkitImplAdapter bukkitAdapter = adapterLoader.loadAdapter();
+            BukkitImplAdapter<?> bukkitAdapter = new BukkitImplLoader(Bukkit.getUnsafe().getDataVersion()).loadAdapter();
             LOGGER.info("Using " + bukkitAdapter.getClass().getCanonicalName() + " as the Bukkit adapter");
             this.adapter.newValue(bukkitAdapter);
         } catch (AdapterLoadException e) {
             Platform platform = worldEdit.getPlatformManager().queryCapability(Capability.WORLD_EDITING);
             if (platform instanceof BukkitServerInterface) {
-                LOGGER.warn(e.getMessage());
+                LOGGER.error("Could not load a Bukkit adapter", e);
             } else {
                 //FAWE start - Identify as FAWE
                 LOGGER.info("FastAsyncWorldEdit could not find a Bukkit adapter for this MC version, "

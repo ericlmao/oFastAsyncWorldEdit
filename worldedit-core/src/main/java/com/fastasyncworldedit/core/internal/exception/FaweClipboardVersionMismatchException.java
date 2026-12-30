@@ -33,12 +33,17 @@ public class FaweClipboardVersionMismatchException extends FaweException {
                         "fawe.error.clipboard.on.disk.version.mismatch",
                         expected,
                         version,
-                        Fawe.platform().getDirectory().getName() + File.separator + Settings.settings().PATHS.CLIPBOARD
+                        clipboardDirectory()
                 ),
                 Type.CLIPBOARD
         );
         this.expected = expected;
         this.version = version;
+    }
+
+    private static String clipboardDirectory() {
+        String directory = Settings.settings().PATHS.CLIPBOARD;
+        return Fawe.platform() == null ? directory : Fawe.platform().getDirectory().getName() + File.separator + directory;
     }
 
     /**

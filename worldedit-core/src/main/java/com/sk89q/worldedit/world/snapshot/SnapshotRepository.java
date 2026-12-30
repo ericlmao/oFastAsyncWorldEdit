@@ -209,7 +209,9 @@ public class SnapshotRepository {
             return false;
         }
 
-        if (file.isDirectory() && new File(file, "level.dat").exists()) {
+        //FAWE start - Since Minecraft 26.1 the folder of a dimension has no level.dat
+        if (file.isDirectory() && (new File(file, "level.dat").exists() || new File(file, "region").isDirectory())) {
+            //FAWE end
             return true;
         }
         if (file.isFile()) {

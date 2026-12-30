@@ -159,8 +159,26 @@ public final class Constants {
      */
     public static final int DATA_VERSION_MC_26_2 = 4903;
 
+    //FAWE start
+    /**
+     * The first DataVersion (a snapshot of Minecraft 26.3) that saves block states with the fields {@code id} and
+     * {@code properties} instead of {@code Name} and {@code Properties}.
+     */
+    public static final int DATA_VERSION_BLOCK_STATE_FIELDS_RENAMED = 5006;
+    //FAWE end
+
     /**
      * The DataVersion for Minecraft 26.3.
      */
     public static final int DATA_VERSION_MC_26_3 = 5023;
+
+    /**
+     * The DataVersion for Minecraft 26.4.
+     */
+    public static final int DATA_VERSION_MC_26_4 = 5136;
+
+    /**
+     * The DataVersion for Minecraft 26.4.1.
+     */
+    public static final int DATA_VERSION_MC_26_4_1 = 5141;
 }

@@ -11,8 +11,6 @@ import com.fastasyncworldedit.bukkit.regions.ResidenceFeature;
 import com.fastasyncworldedit.bukkit.regions.TownyFeature;
 import com.fastasyncworldedit.bukkit.regions.WorldGuardFeature;
 import com.fastasyncworldedit.bukkit.util.BukkitTaskManager;
-import com.fastasyncworldedit.bukkit.util.ItemUtil;
-import com.fastasyncworldedit.bukkit.util.PaperSupport;
 import com.fastasyncworldedit.core.FAWEPlatformAdapterImpl;
 import com.fastasyncworldedit.core.Fawe;
 import com.fastasyncworldedit.core.IFawe;
@@ -25,10 +23,8 @@ import com.fastasyncworldedit.core.util.TaskManager;
 import com.fastasyncworldedit.core.util.WEManager;
 import com.fastasyncworldedit.core.util.image.ImageViewer;
 import com.plotsquared.core.PlotSquared;
-import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.bukkit.BukkitPlayer;
-import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import io.papermc.paper.datapack.Datapack;
 import org.apache.logging.log4j.Logger;
@@ -38,7 +34,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.io.File;
@@ -56,9 +51,7 @@ public class FaweBukkit implements IFawe, Listener {
 
     private final Plugin plugin;
     private final FAWEPlatformAdapterImpl platformAdapter;
-    private ItemUtil itemUtil;
     private Preloader preloader;
-    private volatile boolean keepUnloaded;
 
     public FaweBukkit(Plugin plugin) {
         this.plugin = plugin;
@@ -70,7 +63,7 @@ public class FaweBukkit implements IFawe, Listener {
             } catch (Throwable e) {
                 LOGGER.error("Brush Listener Failed", e);
             }
-            if (PaperSupport.isPaper() && Settings.settings().EXPERIMENTAL.DYNAMIC_CHUNK_RENDERING > 1) {
+            if (Settings.settings().EXPERIMENTAL.DYNAMIC_CHUNK_RENDERING > 1) {
                 new RenderListener(plugin);
             }
         } catch (final Throwable e) {
@@ -80,7 +73,6 @@ public class FaweBukkit implements IFawe, Listener {
 
         platformAdapter = new NMSAdapter();
 
-        //PlotSquared support is limited to Spigot/Paper as of 02/20/2020
         TaskManager.taskManager().later(this::setupPlotSquared, 0);
 
         // Registered delayed Event Listeners
@@ -98,7 +90,7 @@ public class FaweBukkit implements IFawe, Listener {
 
         // Warn if small-edits are enabled with extended world heights
         if (Settings.settings().HISTORY.SMALL_EDITS) {
-            LOGGER.warn("Small-edits enabled (maximum y range of 0 -> 256) with 1.18+ world heights. Are you sure?");
+            LOGGER.warn("Small-edits enabled (maximum y range of 0 -> 256) with extended world heights. Are you sure?");
         }
     }
 
@@ -115,19 +107,6 @@ public class FaweBukkit implements IFawe, Listener {
     @Override
     public File getDirectory() {
         return plugin.getDataFolder();
-    }
-
-    public ItemUtil getItemUtil() {
-        ItemUtil tmp = itemUtil;
-        if (tmp == null) {
-            try {
-                this.itemUtil = tmp = new ItemUtil();
-            } catch (Throwable e) {
-                Settings.settings().EXPERIMENTAL.PERSISTENT_BRUSHES = false;
-                LOGGER.error("Persistent Brushes Failed", e);
-            }
-        }
-        return tmp;
     }
 
     @Override
@@ -154,13 +133,10 @@ public class FaweBukkit implements IFawe, Listener {
                     .append("  • Soft Dependencies: ").append(p.getDescription().getSoftDepend()).append("\n")
                     .append("  • Provides: ").append(p.getDescription().getProvides()).append("\n");
         }
-        int dataVersion = WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.GAME_HOOKS).getDataVersion();
-        if (dataVersion >= 2586 && PaperSupport.isPaper()) {
-            Collection<Datapack> datapacks = Bukkit.getServer().getDatapackManager().getEnabledPacks();
-            msg.append("Enabled Datapacks (").append(datapacks.size()).append("):\n");
-            for (Datapack dp : datapacks) {
-                msg.append(" - ").append(dp.getName()).append("\n");
-            }
+        Collection<Datapack> datapacks = Bukkit.getServer().getDatapackManager().getEnabledPacks();
+        msg.append("Enabled Datapacks (").append(datapacks.size()).append("):\n");
+        for (Datapack dp : datapacks) {
+            msg.append(" - ").append(dp.getName()).append("\n");
         }
         return msg.toString();
     }
@@ -230,21 +206,11 @@ public class FaweBukkit implements IFawe, Listener {
         return managers;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onWorldLoad(WorldLoadEvent event) {
-        if (keepUnloaded) {
-            org.bukkit.World world = event.getWorld();
-            world.setKeepSpawnInMemory(false);
-        }
-    }
-
+    /**
+     * Create a world. The server no longer keeps spawn chunks loaded, so this only runs the task.
+     */
     public synchronized <T> T createWorldUnloaded(Supplier<T> task) {
-        keepUnloaded = true;
-        try {
-            return task.get();
-        } finally {
-            keepUnloaded = false;
-        }
+        return task.get();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -271,13 +237,10 @@ public class FaweBukkit implements IFawe, Listener {
 
     @Override
     public Preloader getPreloader(boolean initialise) {
-        if (PaperSupport.isPaper()) {
-            if (preloader == null && initialise) {
-                return preloader = new AsyncPreloader();
-            }
-            return preloader;
+        if (preloader == null && initialise) {
+            return preloader = new AsyncPreloader();
         }
-        return null;
+        return preloader;
     }
 
     @Override

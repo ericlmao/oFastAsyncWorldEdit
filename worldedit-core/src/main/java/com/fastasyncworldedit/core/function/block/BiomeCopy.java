@@ -5,6 +5,7 @@ import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.RegionFunction;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.world.biome.BiomeType;
 
 public class BiomeCopy implements RegionFunction {
 
@@ -27,7 +28,9 @@ public class BiomeCopy implements RegionFunction {
         if (x != mutableVector.x() || z != mutableVector.z() || y != mutableVector
                 .y()) {
             mutableVector.setComponents(x, y, z);
-            return destination.setBiome(mutableVector, source.getBiome(mutableVector));
+            BiomeType biome = source.getBiome(mutableVector);
+            // Clipboards do not necessarily have a biome everywhere
+            return biome != null && destination.setBiome(mutableVector, biome);
         }
         return false;
     }

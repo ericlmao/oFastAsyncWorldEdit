@@ -2,6 +2,7 @@ package com.fastasyncworldedit.core.queue;
 
 import com.fastasyncworldedit.core.extent.processor.heightmap.HeightMapType;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.extent.OutputExtent;
@@ -76,9 +77,11 @@ public interface IChunkSet extends IBlocks, OutputExtent {
      * This will return only biomes SET to the EXTENT or QUEUE. This will NOT return the current biomes in the world.
      * This is used for history purposes.
      *
-     * @return Array of biomes set
+     * @return the biomes set, or null if there are none. The index is the section layer minus {@link #getMinSectionPosition()}. An
+     *         entry is null if no biome was set in that section.
      */
-    BiomeType[][] getBiomes();
+    @Nullable
+    BiomeSection[] getBiomes();
 
     default boolean hasBiomes() {
         return getBiomes() != null;

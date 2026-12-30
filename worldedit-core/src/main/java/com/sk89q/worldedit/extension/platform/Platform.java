@@ -23,6 +23,7 @@ import com.fastasyncworldedit.core.extent.processor.PlacementStateProcessor;
 import com.fastasyncworldedit.core.extent.processor.lighting.Relighter;
 import com.fastasyncworldedit.core.extent.processor.lighting.RelighterFactory;
 import com.fastasyncworldedit.core.queue.IBatchProcessor;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extent.Extent;
@@ -288,6 +289,17 @@ public interface Platform extends Keyed {
      */
     default PlacementStateProcessor getPlatformPlacementProcessor(Extent extent, BlockTypeMask mask, @Nullable Region region) {
         return null;
+    }
+
+    /**
+     * Get the granularity at which this platform stores biomes. Use {@link BiomeResolution#current()} to query it.
+     *
+     * @return the biome resolution
+     * @since TODO
+     */
+    @Nonnull
+    default BiomeResolution getBiomeResolution() {
+        return BiomeResolution.QUART;
     }
     //FAWE end
 }
