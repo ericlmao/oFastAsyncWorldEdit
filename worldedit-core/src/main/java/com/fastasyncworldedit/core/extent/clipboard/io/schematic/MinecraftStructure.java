@@ -12,6 +12,7 @@ import com.sk89q.worldedit.extent.clipboard.io.ClipboardWriter;
 import com.sk89q.worldedit.extent.clipboard.io.sponge.ReaderUtil;
 import com.sk89q.worldedit.extent.clipboard.io.sponge.VersionedDataFixer;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
+import com.sk89q.worldedit.internal.Constants;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.math.Vector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
@@ -112,12 +113,18 @@ public class MinecraftStructure implements ClipboardReader, ClipboardWriter {
         final BlockState[] palette = new BlockState[paletteEntry.size()];
         for (int i = 0; i < palette.length; i++) {
             final LinCompoundTag entry = paletteEntry.get(i);
-            final BlockType blockType = BlockTypes.get(dataFixer.fixUp(DataFixer.FixTypes.BLOCK_STATE, entry.getTag("Name", LinTagType.stringTag()).value()));
+            // Read both names: the file may be older or newer than the server
+            final boolean lowerCase = entry.findTag("id", LinTagType.stringTag()) != null;
+            final String name = entry.getTag(lowerCase ? "id" : "Name", LinTagType.stringTag()).value();
+            final BlockType blockType = BlockTypes.get(dataFixer.fixUp(DataFixer.FixTypes.BLOCK_STATE, name));
             if (blockType == null) {
-                throw new IOException("Unknown block type: " + entry.getTag("Name", LinTagType.stringTag()).value());
+                throw new IOException("Unknown block type: " + name);
             }
             BlockState block = blockType.getDefaultState();
-            LinCompoundTag properties = entry.findTag("Properties", LinTagType.compoundTag());
+            LinCompoundTag properties = entry.findTag(
+                    lowerCase ? "properties" : "Properties",
+                    LinTagType.compoundTag()
+            );
             if (properties != null) {
                 for (final Map.Entry<String, LinTag<?>> propertyPair : properties.value().entrySet()) {
                     final Property<Object> property = blockType.getProperty(propertyPair.getKey());
@@ -202,6 +209,7 @@ public class MinecraftStructure implements ClipboardReader, ClipboardWriter {
         )));
 
         // Block Palette
+        final boolean lowerCase = PLATFORM.getDataVersion() >= Constants.DATA_VERSION_BLOCK_STATE_FIELDS_RENAMED;
         Char2IntMap ordinals = new Char2IntArrayMap();
         LinListTag.Builder<@org.jetbrains.annotations.NotNull LinCompoundTag> palette = LinListTag.builder(LinTagType.compoundTag());
         Int2ObjectMap<BlockState> paletteIndexes = new Int2ObjectArrayMap<>();
@@ -214,14 +222,14 @@ public class MinecraftStructure implements ClipboardReader, ClipboardWriter {
             ordinals.put(block.getOrdinalChar(), paletteIndexes.size());
             paletteIndexes.put(block.getOrdinalChar(), block);
             final LinCompoundTag.Builder entry = LinCompoundTag.builder()
-                    .putString("Name", block.getBlockType().id());
+                    .putString(lowerCase ? "id" : "Name", block.getBlockType().id());
             if (block.getInternalId() != block.getBlockType().getInternalId()) {
                 final LinCompoundTag.Builder properties = LinCompoundTag.builder();
                 block.getStates().forEach((property, value) -> properties.putString(
                         property.getName(),
                         value.toString().toLowerCase(Locale.ROOT)
                 ));
-                entry.put("Properties", properties.build());
+                entry.put(lowerCase ? "properties" : "Properties", properties.build());
             }
             palette.add(entry.build());
         }

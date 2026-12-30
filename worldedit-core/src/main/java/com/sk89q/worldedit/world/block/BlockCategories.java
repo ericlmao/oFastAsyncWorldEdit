@@ -232,7 +232,7 @@ public final class BlockCategories {
     public static final BlockCategory PATHFINDING_STICKY = get("minecraft:pathfinding/sticky");
     public static final BlockCategory PIGLIN_REPELLENTS = get("minecraft:piglin_repellents");
     public static final BlockCategory PLANKS = get("minecraft:planks");
-    public static final BlockCategory PLAYS_AMBIENT_DESERT_BLOCK_SOUNDS = get("minecraft:plays_ambient_desert_block_sounds");
+    @Deprecated public static final BlockCategory PLAYS_AMBIENT_DESERT_BLOCK_SOUNDS = get("minecraft:plays_ambient_desert_block_sounds");
     public static final BlockCategory POLAR_BEAR_IMMUNE_TO = get("minecraft:polar_bear_immune_to");
     public static final BlockCategory POLAR_BEARS_SPAWNABLE_ON_ALTERNATE = get("minecraft:polar_bears_spawnable_on_alternate");
     public static final BlockCategory POPLAR_LOGS = get("minecraft:poplar_logs");

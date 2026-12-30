@@ -59,12 +59,25 @@ public class FolderSnapshot implements Snapshot {
      */
     private static final Object NOT_FOUND_TOKEN = new Object();
 
+    //FAWE start
+    /**
+     * Where Minecraft 26.1 and newer store the overworld, relative to the level folder.
+     */
+    private static final String OVERWORLD_PATH = "dimensions/minecraft/overworld";
+    //FAWE end
+
     private static Object getRegionFolder(Path folder) throws IOException {
         Path regionDir = folder.resolve("region");
         if (Files.exists(regionDir)) {
             checkState(Files.isDirectory(regionDir), "Region folder is actually a file");
             return regionDir;
         }
+        //FAWE start - Since Minecraft 26.1 the overworld is in the "dimensions" folder of the level
+        Path overworldDir = folder.resolve(OVERWORLD_PATH).resolve("region");
+        if (Files.isDirectory(overworldDir)) {
+            return overworldDir;
+        }
+        //FAWE end
         // Might be in a DIM* folder
         try (Stream<Path> paths = Files.list(folder)) {
             Optional<Path> path = paths

@@ -27,7 +27,11 @@ import javax.annotation.Nullable;
 public final class FluidTypes {
 
     public static final FluidType EMPTY = register("minecraft:empty");
+    /** @deprecated does not exist since Minecraft 26.4 */
+    @Deprecated
     public static final FluidType FLOWING_LAVA = register("minecraft:flowing_lava");
+    /** @deprecated does not exist since Minecraft 26.4 */
+    @Deprecated
     public static final FluidType FLOWING_WATER = register("minecraft:flowing_water");
     public static final FluidType LAVA = register("minecraft:lava");
     public static final FluidType WATER = register("minecraft:water");

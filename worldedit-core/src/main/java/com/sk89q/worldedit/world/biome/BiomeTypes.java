@@ -103,6 +103,8 @@ public final class BiomeTypes {
     @Nullable
     public static final BiomeType FROZEN_OCEAN = get("minecraft:frozen_ocean");
     @Nullable
+    public static final BiomeType FROZEN_PEAKS = get("minecraft:frozen_peaks");
+    @Nullable
     public static final BiomeType FROZEN_RIVER = get("minecraft:frozen_river");
     @Nullable
     @Deprecated

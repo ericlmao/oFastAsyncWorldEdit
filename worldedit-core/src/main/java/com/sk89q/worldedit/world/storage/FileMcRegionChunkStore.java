@@ -40,7 +40,10 @@ public class FileMcRegionChunkStore extends McRegionChunkStore {
      * @param path a path
      */
     public FileMcRegionChunkStore(File path) {
-        this.path = path;
+        //FAWE start - Since Minecraft 26.1 the overworld is in the "dimensions" folder of the level
+        File overworld = new File(path, "dimensions/minecraft/overworld");
+        this.path = !new File(path, "region").isDirectory() && new File(overworld, "region").isDirectory() ? overworld : path;
+        //FAWE end
     }
 
     //FAWE start - biome and entity restore

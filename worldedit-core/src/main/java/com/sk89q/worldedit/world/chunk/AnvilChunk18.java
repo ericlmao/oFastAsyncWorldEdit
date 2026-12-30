@@ -39,6 +39,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.enginehub.linbus.tree.LinListTag;
 import org.enginehub.linbus.tree.LinStringTag;
+import org.enginehub.linbus.tree.LinTag;
 import org.enginehub.linbus.tree.LinTagType;
 
 import javax.annotation.Nullable;
@@ -97,19 +98,36 @@ public class AnvilChunk18 implements Chunk {
                 continue;
             }
             // parse palette
-            var paletteEntries = blockStatesTag.getListTag("palette", LinTagType.compoundTag()).value();
+            //FAWE start - entries can be strings
+            var paletteEntries = blockStatesTag.getTag("palette", LinTagType.listTag()).value();
+            //FAWE end
             int paletteSize = paletteEntries.size();
             if (paletteSize == 0) {
                 continue;
             }
             BlockState[] palette = new BlockState[paletteSize];
             for (int paletteEntryId = 0; paletteEntryId < paletteSize; paletteEntryId++) {
-                LinCompoundTag paletteEntry = paletteEntries.get(paletteEntryId);
-                LinStringTag typeTag = paletteEntry.findTag("id", LinTagType.stringTag());
-                if (typeTag == null) {
-                    typeTag = paletteEntry.getTag("Name", LinTagType.stringTag());
+                //FAWE start - entries can be strings
+                LinTag<?> rawPaletteEntry = paletteEntries.get(paletteEntryId);
+                if (rawPaletteEntry instanceof LinCompoundTag wrapper && wrapper.value().get("") instanceof LinStringTag wrapped) {
+                    // This is how lists store strings next to compounds
+                    rawPaletteEntry = wrapped;
                 }
-                String typeString = typeTag.value();
+                LinCompoundTag paletteEntry;
+                String typeString;
+                if (rawPaletteEntry instanceof LinStringTag typeTag) {
+                    // Since 26.3, the default state of a block is only its id
+                    paletteEntry = LinCompoundTag.builder().build();
+                    typeString = typeTag.value();
+                } else {
+                    paletteEntry = (LinCompoundTag) rawPaletteEntry;
+                    LinStringTag typeTag = paletteEntry.findTag("id", LinTagType.stringTag());
+                    if (typeTag == null) {
+                        typeTag = paletteEntry.getTag("Name", LinTagType.stringTag());
+                    }
+                    typeString = typeTag.value();
+                }
+                //FAWE end
                 BlockType type = BlockTypes.get(typeString);
                 if (type == null) {
                     throw new InvalidFormatException("Invalid block type: " + typeString);
