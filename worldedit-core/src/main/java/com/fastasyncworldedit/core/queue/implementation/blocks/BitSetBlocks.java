@@ -5,6 +5,7 @@ import com.fastasyncworldedit.core.extent.processor.heightmap.HeightMapType;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
 import com.fastasyncworldedit.core.queue.IChunkSet;
 import com.fastasyncworldedit.core.util.collection.MemBlockSet;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.world.biome.BiomeType;
@@ -175,7 +176,8 @@ public class BitSetBlocks implements IChunkSet {
     }
 
     @Override
-    public BiomeType[][] getBiomes() {
+    @Nullable
+    public BiomeSection[] getBiomes() {
         return null;
     }
 

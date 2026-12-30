@@ -8,6 +8,7 @@ import com.fastasyncworldedit.core.queue.IChunk;
 import com.fastasyncworldedit.core.queue.IChunkSet;
 import com.fastasyncworldedit.core.queue.IQueueChunk;
 import com.fastasyncworldedit.core.queue.IQueueExtent;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.sk89q.worldedit.entity.Entity;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
@@ -147,7 +148,7 @@ public final class NullChunk implements IQueueChunk {
     }
 
     @Nullable
-    public BiomeType[][] getBiomes() {
+    public BiomeSection[] getBiomes() {
         return null;
     }
 

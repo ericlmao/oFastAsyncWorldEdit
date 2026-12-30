@@ -11,6 +11,7 @@ import com.fastasyncworldedit.core.queue.IChunkGet;
 import com.fastasyncworldedit.core.queue.IChunkSet;
 import com.fastasyncworldedit.core.util.NbtUtils;
 import com.fastasyncworldedit.core.util.TaskManager;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.google.common.util.concurrent.Futures;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.worldedit.EditSession;
@@ -198,19 +199,20 @@ public abstract class AbstractChangeSet implements ChangeSet, IBatchProcessor {
             }
         }
 
-        BiomeType[][] biomes = set.getBiomes();
+        BiomeSection[] biomes = set.getBiomes();
         if (biomes != null) {
             for (int layer = get.getMinSectionPosition(); layer <= get.getMaxSectionPosition(); layer++) {
                 if (!set.hasBiomes(layer)) {
                     continue;
                 }
-                BiomeType[] biomeSection = biomes[layer - set.getMinSectionPosition()];
+                BiomeSection biomeSection = biomes[layer - set.getMinSectionPosition()];
+                int step = biomeSection.resolution().step();
                 int index = 0;
                 int yy = layer << 4;
-                for (int y = 0; y < 16; y += 4) {
-                    for (int z = 0; z < 16; z += 4) {
-                        for (int x = 0; x < 16; x += 4, index++) {
-                            BiomeType newBiome = biomeSection[index];
+                for (int y = 0; y < 16; y += step) {
+                    for (int z = 0; z < 16; z += step) {
+                        for (int x = 0; x < 16; x += step, index++) {
+                            BiomeType newBiome = biomeSection.get(index);
                             if (newBiome != null) {
                                 BiomeType oldBiome = get.getBiomeType(x, yy + y, z);
                                 if (oldBiome != newBiome) {
