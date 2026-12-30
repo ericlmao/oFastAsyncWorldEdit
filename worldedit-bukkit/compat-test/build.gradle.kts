@@ -46,7 +46,7 @@ tasks.named("javadoc") {
 }
 
 // Tests an already built jar instead: -PfaweJar=<path>
-val faweJar = providers.gradleProperty("faweJar")
+val faweJar = providers.gradleProperty("faweJar").orNull?.let { files(rootProject.file(it)) } ?: files(fawePlugin)
 
 // Servers need a lot of memory, so run one at a time
 val serverSlot = gradle.sharedServices.registerIfAbsent("paperServer", ServerSlot::class) {
@@ -69,7 +69,7 @@ minecraftTargets.forEach { target ->
         launcher = javaToolchains.launcherFor {
             languageVersion = JavaLanguageVersion.of(25)
         }
-        plugins.from(faweJar.map { files(rootProject.file(it)) }.orElse(files(fawePlugin)), tasks.named("jar"))
+        plugins.from(faweJar, tasks.named("jar"))
         cache = gradle.gradleUserHomeDir.resolve("caches/fawe-compat-test")
         serverDirectory = layout.buildDirectory.dir("compat-test/${target.id}")
         reports = layout.buildDirectory.dir("test-results/compat-test/${target.id}")

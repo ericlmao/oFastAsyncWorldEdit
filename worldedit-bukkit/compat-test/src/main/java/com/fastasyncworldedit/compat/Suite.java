@@ -28,6 +28,7 @@ import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.SessionKey;
 import com.sk89q.worldedit.util.Direction;
+import com.sk89q.worldedit.util.Identifiable;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.util.formatting.text.Component;
@@ -68,12 +69,15 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -90,7 +94,9 @@ final class Suite {
     private final com.sk89q.worldedit.world.World weFlat;
     private final com.sk89q.worldedit.world.World weNoise;
     private final Report report;
-    private final TestActor actor = new TestActor();
+    private final TestActor actor = new TestActor(ACTOR_ID);
+    /** Edits of commands that no player runs belong to the console, whoever the actor is. */
+    private final TestActor console = new TestActor(Identifiable.CONSOLE);
     private final boolean perBlockBiomes = Bukkit.getUnsafe().getDataVersion() >= 5136;
 
     interface Body {
@@ -316,14 +322,16 @@ final class Suite {
     }
 
     private void copyPasteSchematic() throws Exception {
-        Region source = box(48, 90, 0, 55, 95, 7);
+        // Clipboards count the cells of biomes from their corner, so larger cells only survive if the corner is aligned with them
+        int bottom = perBlockBiomes ? 90 : 88;
+        Region source = box(48, bottom, 0, 55, bottom + 5, 7);
         edit(weFlat, s -> {
             s.setBlocks(source, BlockTypes.OAK_PLANKS.getDefaultState());
-            s.setBlock(BlockVector3.at(50, 92, 2), chest());
-            s.setBiome(BlockVector3.at(49, 91, 1), BiomeTypes.DESERT);
-            s.createEntity(new Location(weFlat, Vector3.at(52.5, 95.5, 4.5)), armorStand());
+            s.setBlock(BlockVector3.at(50, bottom + 2, 2), chest());
+            s.setBiome(BlockVector3.at(49, bottom + 1, 1), BiomeTypes.DESERT);
+            s.createEntity(new Location(weFlat, Vector3.at(52.5, bottom + 5.5, 4.5)), armorStand());
         });
-        eventually(() -> stands(flat, Vector3.at(52.5, 95.5, 4.5)) == 1, "source entity");
+        eventually(() -> stands(flat, Vector3.at(52.5, bottom + 5.5, 4.5)) == 1, "source entity");
         Clipboard clipboard = new BlockArrayClipboard(source, actor.getUniqueId());
         clipboard.setOrigin(source.getMinimumPoint());
         try (EditSession s = session(weFlat)) {
@@ -343,7 +351,7 @@ final class Suite {
             try (ClipboardReader reader = format.getReader(Files.newInputStream(file))) {
                 loaded = reader.read();
             }
-            BlockVector3 to = BlockVector3.at(offset, 90, 0);
+            BlockVector3 to = BlockVector3.at(offset, bottom, 0);
             offset += 16;
             edit(weFlat, s -> Operations.complete(new ClipboardHolder(loaded).createPaste(s)
                     .to(to).copyEntities(true).copyBiomes(true).ignoreAirBlocks(false).build()));
@@ -388,7 +396,7 @@ final class Suite {
 
     /** Drives the real command layer and LocalSession, the way the console does. */
     private void commandsAndSessionHistory() throws Exception {
-        LocalSession session = WorldEdit.getInstance().getSessionManager().get(actor);
+        LocalSession session = WorldEdit.getInstance().getSessionManager().get(console);
         session.setWorldOverride(weFlat);
         session.setRegionSelector(weFlat, new CuboidRegionSelector(
                 weFlat, BlockVector3.at(80, 90, 40), BlockVector3.at(90, 95, 50)));
@@ -421,12 +429,18 @@ final class Suite {
         eventually(() -> {
             String[] now = snapshot(noise, region);
             int same = 0;
+            Map<String, Integer> changes = new HashMap<>();
             for (int i = 0; i < now.length; i++) {
                 check(!now[i].startsWith("minecraft:sponge"), "sentinel left at index " + i);
-                same += now[i].equals(pristine[i]) ? 1 : 0;
+                if (now[i].equals(pristine[i])) {
+                    same++;
+                } else {
+                    changes.merge(pristine[i] + " -> " + now[i], 1, Integer::sum);
+                }
             }
             // Features depend on neighbour generation order, so terrain is not required to match exactly.
-            check(same >= now.length * 0.97, "only " + same + "/" + now.length + " blocks match a pristine chunk");
+            check(same >= now.length * 0.97, "only " + same + "/" + now.length + " blocks match a pristine chunk: " + changes.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(12).toList());
             return true;
         }, "regen");
     }
@@ -540,10 +554,10 @@ final class Suite {
     }
 
     private void command(String line) {
-        actor.errors.setLength(0);
+        console.errors.setLength(0);
         WorldEdit.getInstance().getPlatformManager().getPlatformCommandManager()
-                .handleCommandOnCurrentThread(new CommandEvent(actor, line));
-        check(actor.errors.isEmpty(), line + " -> " + actor.errors);
+                .handleCommandOnCurrentThread(new CommandEvent(console, line));
+        check(console.errors.isEmpty(), line + " -> " + console.errors);
     }
 
     private Region box(int x1, int y1, int z1, int x2, int y2, int z2) {
@@ -567,8 +581,23 @@ final class Suite {
     // ---- independent oracle: Bukkit API on the server thread, never FAWE's own reads
 
     private <T> T main(Callable<T> call) throws Exception {
-        return Bukkit.isPrimaryThread() ? call.call()
-                : Bukkit.getScheduler().callSyncMethod(plugin, call).get(60, TimeUnit.SECONDS);
+        if (Bukkit.isPrimaryThread()) {
+            return call.call();
+        }
+        // The scheduler drops errors and returns null instead
+        AtomicReference<Error> error = new AtomicReference<>();
+        T result = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+            try {
+                return call.call();
+            } catch (Error e) {
+                error.set(e);
+                return null;
+            }
+        }).get(60, TimeUnit.SECONDS);
+        if (error.get() != null) {
+            throw new AssertionError(error.get().getMessage(), error.get());
+        }
+        return result;
     }
 
     private void eventually(Callable<Boolean> condition, String what) throws Exception {
@@ -663,14 +692,16 @@ final class Suite {
     private static final class TestActor extends BukkitCommandSender {
 
         private final StringBuilder errors = new StringBuilder();
+        private final UUID id;
 
-        TestActor() {
+        TestActor(UUID id) {
             super(WorldEditPlugin.getInstance(), Bukkit.getConsoleSender());
+            this.id = id;
         }
 
         @Override
         public UUID getUniqueId() {
-            return ACTOR_ID;
+            return id;
         }
 
         @Override
@@ -683,7 +714,7 @@ final class Suite {
             return new SessionKey() {
                 @Override
                 public String getName() {
-                    return "fawe-compat";
+                    return "fawe-compat-" + id;
                 }
 
                 @Override
@@ -698,7 +729,7 @@ final class Suite {
 
                 @Override
                 public UUID getUniqueId() {
-                    return ACTOR_ID;
+                    return id;
                 }
             };
         }
