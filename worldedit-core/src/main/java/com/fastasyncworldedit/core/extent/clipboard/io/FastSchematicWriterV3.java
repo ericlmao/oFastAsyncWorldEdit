@@ -1,5 +1,6 @@
 package com.fastasyncworldedit.core.extent.clipboard.io;
 
+import com.fastasyncworldedit.core.extent.clipboard.ClipboardBiomes;
 import com.fastasyncworldedit.core.function.visitor.Order;
 import com.fastasyncworldedit.core.util.IOUtil;
 import com.sk89q.jnbt.CompoundTag;
@@ -166,7 +167,7 @@ public class FastSchematicWriterV3 implements ClipboardWriter {
     private void writeBiomes(NBTOutputStream biomes, Clipboard clipboard) throws IOException {
         this.writePalette(
                 biomes, BiomeType.REGISTRY.size(),
-                pos -> pos.getBiome(clipboard),
+                pos -> ClipboardBiomes.getOrDefault(clipboard, pos),
                 biome -> (char) biome.getInternalId(),
                 BiomeType::id,
                 clipboard

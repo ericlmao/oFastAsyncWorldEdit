@@ -3,6 +3,7 @@ package com.fastasyncworldedit.core.extent.clipboard;
 import com.fastasyncworldedit.core.jnbt.streamer.IntValueReader;
 import com.fastasyncworldedit.core.math.IntTriple;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.IntTag;
 import com.sk89q.jnbt.Tag;
@@ -10,6 +11,7 @@ import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.biome.BiomeType;
+import com.sk89q.worldedit.world.biome.BiomeTypes;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
@@ -22,7 +24,10 @@ import java.util.Map;
 
 public class CPUOptimizedClipboard extends LinearClipboard {
 
-    private BiomeType[] biomes = null;
+    // Internal ids + 1. 0 means that no biome has been set
+    private char[] biomes = null;
+    // Only known once biomes are used
+    private ClipboardBiomeLayout biomeLayout = null;
     private final char[] states;
 
     private final HashMap<IntTriple, CompoundTag> nbtMapLoc;
@@ -55,9 +60,9 @@ public class CPUOptimizedClipboard extends LinearClipboard {
     @Override
     public void setBiome(int index, BiomeType biome) {
         if (biomes == null) {
-            biomes = new BiomeType[((getHeight() >> 2) + 1) * ((getLength() >> 2) + 1) * ((getWidth() >> 2) + 1)];
+            biomes = new char[biomeLayout().size()];
         }
-        biomes[index] = biome;
+        biomes[index] = biome == null ? 0 : (char) (biome.getInternalId() + 1);
     }
 
     @Override
@@ -69,7 +74,10 @@ public class CPUOptimizedClipboard extends LinearClipboard {
             for (int y = 0; y < getHeight(); y++) {
                 for (int z = 0; z < getLength(); z++) {
                     for (int x = 0; x < getWidth(); x++) {
-                        task.applyInt(getIndex(x, y, z), biomes[getBiomeIndex(x, y, z)].getInternalId());
+                        int biome = biomes[getBiomeIndex(x, y, z)];
+                        if (biome != 0) {
+                            task.applyInt(getIndex(x, y, z), biome - 1);
+                        }
                     }
                 }
             }
@@ -84,7 +92,8 @@ public class CPUOptimizedClipboard extends LinearClipboard {
         if (!hasBiomes()) {
             return null;
         }
-        return biomes[index];
+        int biome = biomes[index];
+        return biome == 0 ? null : BiomeTypes.get(biome - 1);
     }
 
     @Override
@@ -114,7 +123,14 @@ public class CPUOptimizedClipboard extends LinearClipboard {
     }
 
     public int getBiomeIndex(int x, int y, int z) {
-        return (x >> 2) + (y >> 2) * (getWidth() >> 2) * (getLength() >> 2) + (z >> 2) * (getWidth() >> 2);
+        return biomeLayout().index(x, y, z);
+    }
+
+    private ClipboardBiomeLayout biomeLayout() {
+        if (biomeLayout == null) {
+            biomeLayout = ClipboardBiomeLayout.of(BiomeResolution.current(), getWidth(), getHeight(), getLength());
+        }
+        return biomeLayout;
     }
 
     public int getIndex(int x, int y, int z) {

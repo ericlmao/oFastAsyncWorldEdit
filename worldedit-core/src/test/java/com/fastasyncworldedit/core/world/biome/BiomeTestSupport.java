@@ -19,7 +19,7 @@ public final class BiomeTestSupport {
     /**
      * Get a biome, registering it if needed.
      */
-    public static BiomeType biome(String id) {
+    public static synchronized BiomeType biome(String id) {
         BiomeType existing = BiomeType.REGISTRY.getMap().get(id);
         return existing != null ? existing : BiomeType.REGISTRY.register(id, new BiomeType(id));
     }

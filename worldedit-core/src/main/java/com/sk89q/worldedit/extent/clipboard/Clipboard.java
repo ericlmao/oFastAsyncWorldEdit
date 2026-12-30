@@ -48,6 +48,7 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.Regions;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 
 import javax.annotation.Nonnull;
@@ -410,7 +411,10 @@ public interface Clipboard extends Extent, Iterable<BlockVector3>, Closeable, Fl
             int yy = pos.y() + rely;
             int zz = pos.z() + relz;
             if (pasteBiomes) {
-                extent.setBiome(xx, yy, zz, pos.getBiome(this));
+                BiomeType biome = pos.getBiome(this);
+                if (biome != null) {
+                    extent.setBiome(xx, yy, zz, biome);
+                }
             }
             if (!pasteAir && block.getBlockType().getMaterial().isAir()) {
                 continue;

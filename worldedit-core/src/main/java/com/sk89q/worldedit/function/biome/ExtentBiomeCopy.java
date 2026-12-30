@@ -90,6 +90,11 @@ public class ExtentBiomeCopy implements FlatRegionFunction, RegionFunction {
     @Override
     public boolean apply(BlockVector3 position) throws WorldEditException {
         BiomeType biome = source.getBiome(position);
+        //FAWE start - clipboards do not necessarily have a biome everywhere
+        if (biome == null) {
+            return false;
+        }
+        //FAWE end
         BlockVector3 orig = position.subtract(from);
         BlockVector3 transformed = transform.apply(orig.toVector3())
                 .toBlockPoint()

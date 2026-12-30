@@ -4,7 +4,7 @@ import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.jnbt.streamer.IntValueReader;
 import com.fastasyncworldedit.core.math.IntTriple;
 import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
-import com.fastasyncworldedit.core.util.MainUtil;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.IntTag;
 import com.sk89q.jnbt.Tag;
@@ -16,7 +16,6 @@ import com.sk89q.worldedit.world.biome.BiomeTypes;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
-import com.sk89q.worldedit.world.block.BlockType;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import com.sk89q.worldedit.world.block.BlockTypesCache;
 
@@ -27,23 +26,14 @@ import java.util.Map;
 
 public class MemoryOptimizedClipboard extends LinearClipboard {
 
-    private static final int BLOCK_SIZE = 1048576 * 2;
-    private static final int BLOCK_MASK = 1048575;
-    private static final int BLOCK_SHIFT = 20;
-
-    private final byte[][] states;
-
-    private final byte[] buffer = new byte[MainUtil.getMaxCompressedLength(BLOCK_SIZE)];
-    private byte[] biomes = null;
+    private final byte[] buffer = CompressedCharStorage.createBuffer();
+    private final CompressedCharStorage states;
+    // Internal ids + 1. 0 means that no biome has been set
+    private CompressedCharStorage biomes = null;
+    // Only known once biomes are used
+    private ClipboardBiomeLayout biomeLayout = null;
 
     private final HashMap<IntTriple, CompoundTag> nbtMap;
-
-
-    private int lastOrdinalsI = -1;
-
-    private byte[] lastOrdinals;
-
-    private boolean saveOrdinals = false;
 
     private final int compressionLevel;
 
@@ -53,7 +43,12 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
 
     public MemoryOptimizedClipboard(Region region, int compressionLevel) {
         super(region.getDimensions(), region.getMinimumPoint());
-        states = new byte[1 + (getVolume() >> BLOCK_SHIFT)][];
+        states = new CompressedCharStorage(
+                getVolume(),
+                buffer,
+                compressionLevel,
+                ordinal -> BlockTypes.getFromStateOrdinal(ordinal).getMaterial().isAir()
+        );
         nbtMap = new HashMap<>();
         this.compressionLevel = compressionLevel;
     }
@@ -78,9 +73,9 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
     @Override
     public void setBiome(int index, BiomeType biome) {
         if (biomes == null) {
-            biomes = new byte[((getHeight() >> 2) + 1) * ((getLength() >> 2) + 1) * ((getWidth() >> 2) + 1)];
+            biomes = new CompressedCharStorage(biomeLayout().size(), buffer, compressionLevel, id -> id == 0);
         }
-        biomes[index] = (byte) biome.getInternalId();
+        biomes.set(index, biome == null ? 0 : biome.getInternalId() + 1);
     }
 
     @Override
@@ -92,7 +87,10 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
             for (int y = 0; y < getHeight(); y++) {
                 for (int z = 0; z < getLength(); z++) {
                     for (int x = 0; x < getWidth(); x++) {
-                        task.applyInt(getIndex(x, y, z), biomes[getBiomeIndex(x, y, z)] & 0xFF);
+                        int biome = biomes.get(getBiomeIndex(x, y, z));
+                        if (biome != 0) {
+                            task.applyInt(getIndex(x, y, z), biome - 1);
+                        }
                     }
                 }
             }
@@ -107,7 +105,8 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
         if (!hasBiomes()) {
             return null;
         }
-        return BiomeTypes.get(biomes[index]);
+        int biome = biomes.get(index);
+        return biome == 0 ? null : BiomeTypes.get(biome - 1);
     }
 
     @Override
@@ -120,69 +119,6 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
         return getBiome(getBiomeIndex(position.x(), position.y(), position.z()));
     }
 
-    private int getOrdinal(int index) {
-        int i = index >> BLOCK_SHIFT;
-        int li = (index & BLOCK_MASK) << 1;
-        if (i != lastOrdinalsI) {
-            saveOrdinals();
-            byte[] compressed = states[lastOrdinalsI = i];
-            if (compressed != null) {
-                lastOrdinals = MainUtil.decompress(compressed, lastOrdinals, BLOCK_SIZE, compressionLevel);
-            } else {
-                lastOrdinals = null;
-                return 0;
-            }
-        }
-        if (lastOrdinals == null) {
-            return 0;
-        }
-        return (((lastOrdinals[li] & 0xFF) << 8) + (lastOrdinals[li + 1] & 0xFF));
-    }
-
-    private void saveOrdinals() {
-        if (saveOrdinals && lastOrdinals != null) {
-            states[lastOrdinalsI] = MainUtil.compress(lastOrdinals, buffer, compressionLevel);
-        }
-        saveOrdinals = false;
-    }
-
-    private int lastI;
-    private int lastIMin;
-    private int lastIMax;
-
-    private int getLocalIndex(int index) {
-        if (index < lastIMin || index > lastIMax) {
-            lastI = index >> BLOCK_SHIFT;
-            lastIMin = lastI << BLOCK_SHIFT;
-            lastIMax = lastIMin + BLOCK_MASK;
-        }
-        return lastI;
-    }
-
-    private void setOrdinal(int index, int v) {
-        int i = getLocalIndex(index);
-        if (i != lastOrdinalsI) {
-            saveOrdinals();
-            byte[] compressed = states[lastOrdinalsI = i];
-            if (compressed != null) {
-                lastOrdinals = MainUtil.decompress(compressed, lastOrdinals, BLOCK_SIZE, compressionLevel);
-            } else {
-                lastOrdinals = null;
-            }
-        }
-        if (lastOrdinals == null) {
-            BlockType bt = BlockTypes.getFromStateOrdinal(v);
-            if (bt.getMaterial().isAir()) {
-                return;
-            }
-            lastOrdinals = new byte[BLOCK_SIZE];
-        }
-        int li = (index & BLOCK_MASK) << 1;
-        lastOrdinals[li] = (byte) ((v >>> 8) & 0xFF);
-        lastOrdinals[li + 1] = (byte) (v & 0xFF);
-        saveOrdinals = true;
-    }
-
     @Override
     public Collection<CompoundTag> getTileEntities() {
         return nbtMap.values();
@@ -193,7 +129,14 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
     }
 
     public int getBiomeIndex(int x, int y, int z) {
-        return (x >> 2) + (y >> 2) * (getWidth() >> 2) * (getLength() >> 2) + (z >> 2) * (getWidth() >> 2);
+        return biomeLayout().index(x, y, z);
+    }
+
+    private ClipboardBiomeLayout biomeLayout() {
+        if (biomeLayout == null) {
+            biomeLayout = ClipboardBiomeLayout.of(BiomeResolution.current(), getWidth(), getHeight(), getLength());
+        }
+        return biomeLayout;
     }
 
     @Override
@@ -234,7 +177,7 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
 
     @Override
     public BlockState getBlock(int index) {
-        int combinedID = getOrdinal(index);
+        int combinedID = states.get(index);
         return BlockState.getFromOrdinal(combinedID);
     }
 
@@ -244,14 +187,7 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
     }
 
     public int size() {
-        saveOrdinals();
-        int total = 0;
-        for (byte[] array : states) {
-            if (array != null) {
-                total += array.length;
-            }
-        }
-        return total;
+        return states.compressedSize() + (biomes == null ? 0 : biomes.compressedSize());
     }
 
     @Override
@@ -281,7 +217,7 @@ public class MemoryOptimizedClipboard extends LinearClipboard {
         if (ordinal == BlockTypesCache.ReservedIDs.__RESERVED__) {
             ordinal = BlockTypesCache.ReservedIDs.AIR;
         }
-        setOrdinal(index, ordinal);
+        states.set(index, ordinal);
         boolean hasNbt = block instanceof BaseBlock && block.hasNbtData();
         if (hasNbt) {
             int y = index / getArea();

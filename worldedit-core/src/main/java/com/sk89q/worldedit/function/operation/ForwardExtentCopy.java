@@ -39,6 +39,7 @@ import com.fastasyncworldedit.core.queue.implementation.SingleThreadQueueExtent;
 import com.fastasyncworldedit.core.util.ExtentTraverser;
 import com.fastasyncworldedit.core.util.MaskTraverser;
 import com.fastasyncworldedit.core.util.ProcessorTraverser;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import com.sk89q.worldedit.WorldEditException;
@@ -354,7 +355,7 @@ public class ForwardExtentCopy implements Operation {
                     copy = new RegionMaskingFilter(sourceMask, copy);
                 }
                 if (copyingBiomes && (source.isWorld() || region instanceof FlatRegion)) {
-                    copy = CombinedRegionFunction.combine(copy, new BiomeCopy(source, finalDest));
+                    copy = CombinedRegionFunction.combine(copy, new BiomeCopy(transExt, finalDest));
                 }
                 blockCopy = new BackwardsExtentBlockCopy(region, from, transform, copy);
             } else {
@@ -459,7 +460,9 @@ public class ForwardExtentCopy implements Operation {
         affectedBlocks += blockCopy.getAffected();
         if (copyingBiomes) {
             // We know biomes will have happened unless something else has gone wrong. Just calculate it.
-            affectedBiomes += source.fullySupports3DBiomes() ? (getAffected() >> 2) : (region.getWidth() * region.getLength());
+            affectedBiomes += source.fullySupports3DBiomes()
+                    ? (int) BiomeResolution.current().cellsForBlocks(blockCopy.getAffected())
+                    : (region.getWidth() * region.getLength());
         }
         //FAWE end
         return null;

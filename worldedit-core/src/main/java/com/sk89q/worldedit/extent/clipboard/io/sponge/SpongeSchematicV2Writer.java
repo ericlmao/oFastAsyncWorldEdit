@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.extent.clipboard.io.sponge;
 
+import com.fastasyncworldedit.core.extent.clipboard.ClipboardBiomes;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
@@ -218,7 +219,7 @@ public class SpongeSchematicV2Writer implements ClipboardWriter {
             for (int x = 0; x < width; x++) {
                 int x0 = min.x() + x;
                 BlockVector3 pt = BlockVector3.at(x0, min.y(), z0);
-                BiomeType biome = clipboard.getBiome(pt);
+                BiomeType biome = ClipboardBiomes.getOrDefault(clipboard, pt);
 
                 String biomeKey = biome.id();
                 int biomeId;

@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.extent.clipboard.io.sponge;
 
+import com.fastasyncworldedit.core.extent.clipboard.ClipboardBiomes;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extension.platform.Platform;
@@ -190,7 +191,7 @@ public class SpongeSchematicV3Writer implements ClipboardWriter {
     }
 
     private LinCompoundTag encodeBiomes(Clipboard clipboard) {
-        return encodePalettedData(clipboard, point -> clipboard.getBiome(point).id()).build();
+        return encodePalettedData(clipboard, point -> ClipboardBiomes.getOrDefault(clipboard, point).id()).build();
     }
 
     private LinCompoundTag.Builder encodePalettedData(
