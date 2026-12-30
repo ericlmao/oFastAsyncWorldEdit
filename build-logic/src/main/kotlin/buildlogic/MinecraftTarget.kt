@@ -25,6 +25,10 @@ data class MinecraftTarget(
     /** Package segment the shared adapter classes are relocated into, for example `v26_4`. */
     val packageSegment: String = "v" + id.replace('.', '_')
 
+    /** Paper build of the dev bundle. The compatibility tests run the same build. */
+    val paperBuild: Int = Regex("""\.build\.(\d+)-""").find(devBundle)?.groupValues?.get(1)?.toInt()
+        ?: throw GradleException("Dev bundle '$devBundle' has no build number")
+
     override fun compareTo(other: MinecraftTarget): Int = compareVersions(id, other.id)
 
     companion object {

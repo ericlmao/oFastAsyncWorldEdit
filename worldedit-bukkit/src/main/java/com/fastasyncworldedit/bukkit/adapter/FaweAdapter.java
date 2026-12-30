@@ -6,7 +6,6 @@ import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.bukkit.BukkitWorld;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
-import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.util.TreeGenerator;
 import org.bukkit.Material;
 import org.bukkit.TreeType;
@@ -14,7 +13,6 @@ import org.bukkit.World;
 import org.bukkit.block.BlockState;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * A base class for version-specific implementations of the BukkitImplAdapter
@@ -22,22 +20,11 @@ import java.util.Map;
  * @param <TAG>          the version-specific NBT tag type
  * @param <SERVER_LEVEL> the version-specific ServerLevel type
  */
-public abstract class FaweAdapter<TAG, SERVER_LEVEL> extends CachedBukkitAdapter implements IDelegateBukkitImplAdapter<TAG> {
+public abstract class FaweAdapter<TAG, SERVER_LEVEL> extends CachedBukkitAdapter implements BukkitImplAdapter<TAG> {
 
-    protected final BukkitImplAdapter<TAG> parent;
     protected int[] ibdToOrdinal = null;
     protected int[] ordinalToIbdID = null;
     protected boolean initialised = false;
-    protected Map<String, List<Property<?>>> allBlockProperties = null;
-
-    protected FaweAdapter(final BukkitImplAdapter<TAG> parent) {
-        this.parent = parent;
-    }
-
-    @Override
-    public void initializeRegistries() {
-        parent.initializeRegistries();
-    }
 
     @Override
     public boolean generateTree(

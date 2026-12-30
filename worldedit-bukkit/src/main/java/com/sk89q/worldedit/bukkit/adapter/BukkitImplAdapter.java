@@ -28,6 +28,7 @@ import com.fastasyncworldedit.core.extent.processor.lighting.RelighterFactory;
 import com.fastasyncworldedit.core.queue.IBatchProcessor;
 import com.fastasyncworldedit.core.queue.IChunkGet;
 import com.fastasyncworldedit.core.queue.implementation.packet.ChunkPacket;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.jnbt.LinBusConverter;
 import com.sk89q.jnbt.Tag;
 import com.sk89q.worldedit.EditSession;
@@ -97,6 +98,17 @@ public interface BukkitImplAdapter<T> extends IBukkitAdapter {
      */
     @Nullable
     DataFixer getDataFixer();
+
+    //FAWE start - biome resolution depends on the Minecraft version
+    /**
+     * Get how finely the server stores biomes.
+     *
+     * @return the biome resolution
+     */
+    default BiomeResolution getBiomeResolution() {
+        return BiomeResolution.QUART;
+    }
+    //FAWE end
 
     /**
      * Check if this adapter supports the watchdog.

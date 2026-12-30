@@ -1,0 +1,6 @@
+name: FaweCompatTest
+main: com.fastasyncworldedit.compat.CompatPlugin
+version: "1"
+api-version: '26.1'
+depend: [ FastAsyncWorldEdit ]
+description: Checks FastAsyncWorldEdit on a real server, see worldedit-bukkit/adapters/README.md.

@@ -1,6 +1,6 @@
-import buildlogic.sourceSets
+import buildlogic.MinecraftTarget
+import buildlogic.minecraftTargets
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import io.papermc.paperweight.userdev.attribute.Obfuscation
 import me.modmuss50.mpp.ReleaseType
 
 plugins {
@@ -10,6 +10,11 @@ plugins {
 }
 
 project.description = "Bukkit"
+
+// The jar needs their group and version, which are unknown before they are evaluated
+evaluationDependsOn(":worldedit-core")
+evaluationDependsOn(":worldedit-libs:core")
+evaluationDependsOn(":worldedit-libs:bukkit")
 
 platform {
     kind = buildlogic.WorldEditKind.Plugin
@@ -39,6 +44,11 @@ repositories {
     flatDir { dir(File("src/main/resources")) }
 }
 
+java {
+    // The Paper API requires Java 25, but keep the API usable for plugins which target Java 21
+    disableAutoTargetJvm()
+}
+
 val localImplementation = configurations.create("localImplementation") {
     description = "Dependencies used locally, but provided by the runtime Bukkit implementation"
     isCanBeConsumed = false
@@ -47,35 +57,10 @@ val localImplementation = configurations.create("localImplementation") {
 configurations["compileOnly"].extendsFrom(localImplementation)
 configurations["testImplementation"].extendsFrom(localImplementation)
 
-val adaptersMojmap = configurations.create("adapters") {
-    description = "Adapters to include in the JAR (Mojmap)"
+val adapters = configurations.create("adapters") {
+    description = "Adapters to include in the JAR"
     isCanBeConsumed = false
     isCanBeResolved = true
-    shouldResolveConsistentlyWith(configurations["runtimeClasspath"])
-    attributes {
-        attribute(Obfuscation.OBFUSCATION_ATTRIBUTE, objects.named(Obfuscation.NONE))
-    }
-}
-
-val adaptersReobf = configurations.create("adaptersReobf") {
-    description = "Adapters to include in the JAR (Spigot-Mapped)"
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    shouldResolveConsistentlyWith(configurations["runtimeClasspath"])
-    attributes {
-        attribute(Obfuscation.OBFUSCATION_ATTRIBUTE, objects.named(Obfuscation.OBFUSCATED))
-    }
-}
-
-val adaptersGlobalMojmap = configurations.create("adaptersGlobalMojmap") {
-    extendsFrom(adaptersMojmap)
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    shouldResolveConsistentlyWith(configurations["runtimeClasspath"])
-    description = "Adapters which are included in Spigot + Paper JARs without being remapped (26+)"
-    attributes {
-        attribute(Obfuscation.OBFUSCATION_ATTRIBUTE, objects.named(Obfuscation.NONE))
-    }
 }
 
 allprojects {
@@ -101,7 +86,7 @@ dependencies {
         exclude(group = "org.slf4j", module = "slf4j-api")
     }
     localImplementation(platform(libs.log4j.bom)) {
-        because("Spigot provides Log4J (sort of, not in API, implicitly part of server)")
+        because("Paper provides Log4J (sort of, not in API, implicitly part of server)")
     }
     localImplementation(libs.log4j.api)
 
@@ -113,20 +98,8 @@ dependencies {
     implementation(libs.bstats.base) { isTransitive = false }
     implementation(libs.fastutil)
 
-    project.project(":worldedit-bukkit:adapters").subprojects.forEach {
-        // If the adapter module name starts with `adapter-1`, the adapter itself must be reobfuscated for spigot
-        // Otherwise, if the adapter starts with e.g. `adapter-26` the adapter does not need any reobfuscation as Spigot
-        // supports mojang-mapped code starting with MC 26
-        // Paper supports Mojang-Mapped adapters for the whole range of supported adapter versions
-        if (it.name.startsWith("adapter-1_")) {
-            // use adapters as is for Paper
-            "adapters"(project(it.path))
-            // reobfuscate adapters for spigot
-            "adaptersReobf"(project(it.path))
-        } else {
-            // don't reobfuscate for Paper or Spigot
-            "adaptersGlobalMojmap"(project(it.path))
-        }
+    minecraftTargets.forEach {
+        "adapters"(project(":worldedit-bukkit:adapters:adapter-${it.id}", configuration = "adapterElements"))
     }
     compileOnly(libs.worldguard) {
         exclude("com.sk89q.worldedit", "worldedit-bukkit")
@@ -163,58 +136,24 @@ tasks.named<Copy>("processResources") {
     filesMatching("plugin.yml") {
         expand(mapOf("internalVersion" to internalVersion))
     }
-}
-
-tasks.register<ShadowJar>("reobfShadowJar") {
-    // The `fawe.properties` file from `worldedit-core` is not automatically
-    // included, so we explicitly add the `worldedit-core` source set output.
-    from(project(":worldedit-core").sourceSets.main.get().output)
-    archiveFileName.set("${rootProject.name}-Bukkit-${project.version}.${archiveExtension.getOrElse("jar")}")
-    configurations = listOf(
-        project.configurations.runtimeClasspath.get(), // as is done by shadow for the default shadowJar
-        adaptersReobf,
-        adaptersGlobalMojmap
-    )
-    relocate("com.sk89q.jchronic", "com.sk89q.worldedit.jchronic")
-    val platformName = project.name.replace("worldedit-", "")
-
-    dependencies {
-        include(project(":worldedit-libs:core"))
-        include(project(":worldedit-libs:$platformName"))
-        include(project(":worldedit-core"))
-        include(dependency(libs.jchronic))
-        exclude(dependency(libs.jsr305))
+    // The list of adapters for BukkitImplLoader
+    from(rootProject.layout.projectDirectory.file(MinecraftTarget.MANIFEST)) {
+        rename { "fawe-adapters.json" }
     }
-    minimize {
-        // jchronic + lz4-java uses reflection to load things, so we need to exclude it from minimizing
-        exclude(dependency(libs.jchronic))
-        exclude(dependency(libs.lz4Java))
-    }
-
-    // as is done by shadow for the default shadowJar
-    from(sourceSets.main.map { it.output })
-    manifest.from(tasks.jar.get().manifest) {
-     eachEntry {
-         if (key == "FAWE-Plugin-Jar-Type") {
-             value = "spigot"
-         }
-         if (key == "paperweight-mappings-namespace") {
-             exclude()
-         }
-     }
-    }
-    exclude("META-INF/INDEX.LIST", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "module-info.class")
 }
 
 tasks.named<ShadowJar>("shadowJar") {
     archiveFileName.set("${rootProject.name}-Paper-${project.version}.${archiveExtension.getOrElse("jar")}")
-    configurations.addAll(adaptersMojmap, adaptersGlobalMojmap)
+    // Set both: adding to the property would drop the runtime classpath, which is only its default
+    configurations = listOf(project.configurations.runtimeClasspath.get(), adapters)
     manifest {
-        attributes(
-            "paperweight-mappings-namespace" to "mojang",
-            "FAWE-Plugin-Jar-Type" to "mojang"
-        )
+        attributes("paperweight-mappings-namespace" to "mojang")
     }
+}
+
+configurations.consumable("pluginJar") {
+    description = "The plugin jar for the compatibility tests"
+    outgoing.artifact(tasks.named("shadowJar"))
 }
 
 tasks.withType<ShadowJar>().configureEach {
@@ -235,7 +174,7 @@ tasks.withType<ShadowJar>().configureEach {
         include(dependency(":worldedit-core"))
         include(dependency(":worldedit-libs:bukkit"))
         // Purposefully not included, we assume (even though no API exposes it) that Log4J will be present at runtime
-        // If it turns out not to be true for Spigot/Paper, our only two official platforms, this can be uncommented.
+        // If it turns out not to be true for Paper, our only official platform, this can be uncommented.
         // include(dependency("org.apache.logging.log4j:log4j-api"))
         include(dependency("org.antlr:antlr4-runtime"))
 
@@ -252,19 +191,19 @@ tasks.withType<ShadowJar>().configureEach {
         include(dependency(libs.sparsebitset))
         include(dependency(libs.parallelgzip))
     }
-    project.project(":worldedit-bukkit:adapters").subprojects.forEach {
+    minecraftTargets.forEach {
+        val adapter = "${rootProject.group}:adapter-${it.id}"
         dependencies {
-            include(dependency("${it.group}:${it.name}"))
+            include(dependency(adapter))
         }
         minimize {
-            exclude(dependency("${it.group}:${it.name}"))
+            exclude(dependency(adapter))
         }
     }
 }
 
 tasks.named("assemble").configure {
     dependsOn("shadowJar")
-    dependsOn("reobfShadowJar")
 }
 
 publishMods {
@@ -280,17 +219,11 @@ publishMods {
         projectDescription = providers.fileContents(rootProject.layout.projectDirectory.file("README.md")).asText
     }
 
-    // We publish the reobfJar twice to ensure that the modrinth download menu picks the right jar for the platform regardless
-    // of minecraft version.
-    // Keep curseforge-game-versions in .github/workflows/upload-release-assets.yml in sync
-    val mojmapPaperVersions = listOf("1.21.1", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10",
-            "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1")
-
-    // Mark mojang mapped jar as paper
     modrinth {
         from(common)
         file = tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile }
-        minecraftVersions = mojmapPaperVersions
+        // Keep curseforge-game-versions in .github/workflows/upload-release-assets.yml in sync
+        minecraftVersions = minecraftTargets.flatMap { it.minecraft }
         modLoaders = listOf("paper")
     }
 

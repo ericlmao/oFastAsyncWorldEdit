@@ -19,12 +19,11 @@
 
 package com.sk89q.worldedit.bukkit;
 
-import com.fastasyncworldedit.bukkit.util.MinecraftVersion;
-import com.fastasyncworldedit.bukkit.util.PaperSupport;
 import com.fastasyncworldedit.core.configuration.Settings;
 import com.fastasyncworldedit.core.extent.processor.PlacementStateProcessor;
 import com.fastasyncworldedit.core.extent.processor.lighting.RelighterFactory;
 import com.fastasyncworldedit.core.queue.IBatchProcessor;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.google.common.collect.Sets;
 import com.sk89q.bukkit.util.CommandInfo;
 import com.sk89q.bukkit.util.CommandRegistration;
@@ -118,6 +117,14 @@ public class BukkitServerInterface extends AbstractPlatform implements MultiUser
         }
         return null;
     }
+
+    //FAWE start
+    @Override
+    public BiomeResolution getBiomeResolution() {
+        BukkitImplAdapter<?> adapter = plugin.getBukkitImplAdapter();
+        return adapter != null ? adapter.getBiomeResolution() : BiomeResolution.QUART;
+    }
+    //FAWE end
 
     @Override
     public boolean isValidMobType(String type) {
@@ -265,10 +272,7 @@ public class BukkitServerInterface extends AbstractPlatform implements MultiUser
 
     @Override
     public long getTickCount() {
-        if (PaperSupport.isPaper()) {
-            return Bukkit.getCurrentTick();
-        }
-        return super.getTickCount();
+        return Bukkit.getCurrentTick();
     }
 
     public void unregisterCommands() {
@@ -297,12 +301,12 @@ public class BukkitServerInterface extends AbstractPlatform implements MultiUser
 
     @Override
     public int versionMinY() {
-        return MinecraftVersion.getCurrent().isEqualOrHigherThan(MinecraftVersion.CAVES_18) ? -64 : 0;
+        return -64;
     }
 
     @Override
     public int versionMaxY() {
-        return MinecraftVersion.getCurrent().isEqualOrHigherThan(MinecraftVersion.CAVES_18) ? 319 : 255;
+        return 319;
     }
 
     @Override

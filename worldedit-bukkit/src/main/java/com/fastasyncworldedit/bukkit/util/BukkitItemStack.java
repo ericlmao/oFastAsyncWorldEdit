@@ -1,19 +1,19 @@
 package com.fastasyncworldedit.bukkit.util;
 
-import com.fastasyncworldedit.bukkit.FaweBukkit;
-import com.fastasyncworldedit.core.Fawe;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.bukkit.WorldEditPlugin;
+import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.world.item.ItemType;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Objects;
 import javax.annotation.Nullable;
 
 public class BukkitItemStack extends BaseItemStack {
 
     private ItemStack stack;
-    private Object nativeItem;
     private boolean loadedNBT;
 
     public BukkitItemStack(ItemStack stack) {
@@ -29,16 +29,6 @@ public class BukkitItemStack extends BaseItemStack {
     @Override
     public int getAmount() {
         return stack.getAmount();
-    }
-
-    @Nullable
-    @Override
-    public Object getNativeItem() {
-        ItemUtil util = Fawe.<FaweBukkit>platform().getItemUtil();
-        if (util != null && nativeItem == null) {
-            return nativeItem = util.getNMSItem(stack);
-        }
-        return nativeItem;
     }
 
     public ItemStack getBukkitItemStack() {
@@ -58,22 +48,20 @@ public class BukkitItemStack extends BaseItemStack {
     public CompoundTag getNbtData() {
         if (!loadedNBT) {
             loadedNBT = true;
-            ItemUtil util = Fawe.<FaweBukkit>platform().getItemUtil();
-            if (util != null) {
-                super.setNbtData(util.getNBT(stack));
-            }
+            super.setNbtData(adapter().adapt(stack).getNbtData());
         }
         return super.getNbtData();
     }
 
     @Override
     public void setNbtData(@Nullable CompoundTag nbtData) {
-        ItemUtil util = Fawe.<FaweBukkit>platform().getItemUtil();
-        if (util != null) {
-            stack = util.setNBT(stack, nbtData);
-            nativeItem = null;
-        }
+        loadedNBT = true;
         super.setNbtData(nbtData);
+        stack = adapter().adapt(new BaseItemStack(getType(), getNbtReference(), stack.getAmount()));
+    }
+
+    private static BukkitImplAdapter<?> adapter() {
+        return Objects.requireNonNull(WorldEditPlugin.getInstance().getBukkitImplAdapter(), "No adapter for this server version");
     }
 
 }

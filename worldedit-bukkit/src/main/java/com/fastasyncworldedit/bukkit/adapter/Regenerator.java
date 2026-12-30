@@ -7,7 +7,6 @@ import com.fastasyncworldedit.core.queue.implementation.SingleThreadQueueExtent;
 import com.fastasyncworldedit.core.util.TaskManager;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
-import com.sk89q.worldedit.bukkit.BukkitWorld;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -95,8 +94,8 @@ public abstract class Regenerator {
     private void createSource() {
 
         source = new SingleThreadQueueExtent(
-                BukkitWorld.HAS_MIN_Y ? originalBukkitWorld.getMinHeight() : 0,
-                BukkitWorld.HAS_MIN_Y ? originalBukkitWorld.getMaxHeight() : 256
+                originalBukkitWorld.getMinHeight(),
+                originalBukkitWorld.getMaxHeight()
         );
         source.init(target, initSourceQueueCache(), null);
     }
