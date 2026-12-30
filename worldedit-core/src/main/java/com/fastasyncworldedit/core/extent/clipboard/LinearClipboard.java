@@ -53,7 +53,7 @@ public abstract class LinearClipboard extends SimpleClipboard {
     public abstract BiomeType getBiome(int index);
 
     /**
-     * The locations provided are relative to the clipboard min
+     * The locations provided are relative to the clipboard min. Locations without a biome are skipped.
      */
     public abstract void streamBiomes(IntValueReader task);
 

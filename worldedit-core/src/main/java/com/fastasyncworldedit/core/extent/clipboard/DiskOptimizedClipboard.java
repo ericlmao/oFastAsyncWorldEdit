@@ -10,6 +10,7 @@ import com.fastasyncworldedit.core.nbt.FaweCompoundTag;
 import com.fastasyncworldedit.core.util.MainUtil;
 import com.fastasyncworldedit.core.util.NbtUtils;
 import com.fastasyncworldedit.core.util.ReflectionUtils;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.google.common.collect.Collections2;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.DoubleTag;
@@ -17,8 +18,10 @@ import com.sk89q.jnbt.ListTag;
 import com.sk89q.jnbt.NBTInputStream;
 import com.sk89q.jnbt.NBTOutputStream;
 import com.sk89q.jnbt.Tag;
+import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.entity.BaseEntity;
+import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.math.BlockVector3;
@@ -62,15 +65,17 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class DiskOptimizedClipboard extends LinearClipboard {
 
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     private static final Logger LOGGER = LogManagerCompat.getLogger();
-    private static final int HEADER_SIZE = 27; // Current header size
+    private static final int HEADER_SIZE = 36; // Current header size
     private static final int VERSION_1_HEADER_SIZE = 22; // Header size of "version 1"
     private static final int VERSION_2_HEADER_SIZE = 27; // Header size of "version 2" i.e. when NBT/entities could be saved
+    private static final int BIOME_ID_WIDTH = 2; // Bytes per biome since version 3
     private static final Map<String, LockHolder> LOCK_HOLDER_CACHE = new ConcurrentHashMap<>();
 
     private final HashMap<IntTriple, FaweCompoundTag> nbtMap;
     private final File file;
+    private final int version;
     private final int headerSize;
 
     private RandomAccessFile braf;
@@ -79,7 +84,9 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     private FileChannel fileChannel = null;
     private boolean hasBiomes = false;
     private boolean canHaveBiomes = true;
-    private int nbtBytesRemaining;
+    private boolean warnedAboutBiomeId = false;
+    // Only known once biomes are used
+    private ClipboardBiomeLayout biomeLayout = null;
 
     /**
      * Creates a new DiskOptimizedClipboard for the given region. Creates or overwrites a file using the given UUID as a name.
@@ -120,13 +127,11 @@ public class DiskOptimizedClipboard extends LinearClipboard {
      */
     public DiskOptimizedClipboard(BlockVector3 dimensions, File file) {
         super(dimensions, BlockVector3.ZERO);
+        version = VERSION;
         headerSize = HEADER_SIZE;
-        if (headerSize + ((long) getVolume() << 1) >= Integer.MAX_VALUE) {
+        if (biomeOffset() >= Integer.MAX_VALUE) {
             throw new IllegalArgumentException(
                     "Dimensions too large for this clipboard format. Use //lazycopy for large selections.");
-        } else if (headerSize + ((long) getVolume() << 1) + (long) ((getHeight() >> 2) + 1) * ((getLength() >> 2) + 1) * ((getWidth() >> 2) + 1) >= Integer.MAX_VALUE) {
-            LOGGER.error("Dimensions are too large for biomes to be stored in a DiskOptimizedClipboard");
-            canHaveBiomes = false;
         }
         nbtMap = new HashMap<>();
         try {
@@ -143,16 +148,15 @@ public class DiskOptimizedClipboard extends LinearClipboard {
                 e.printStackTrace();
             }
             this.braf = new RandomAccessFile(file, "rw");
-            long fileLength = (long) (getVolume() << 1) + (long) headerSize;
             braf.setLength(0);
-            braf.setLength(fileLength);
-            this.nbtBytesRemaining = Integer.MAX_VALUE - (int) fileLength;
+            braf.setLength(biomeOffset());
             init();
             // write getLength() etc
-            byteBuffer.putChar(2, (char) (VERSION));
+            byteBuffer.putChar(2, (char) version);
             byteBuffer.putChar(4, (char) getWidth());
             byteBuffer.putChar(6, (char) getHeight());
             byteBuffer.putChar(8, (char) getLength());
+            byteBuffer.putInt(32, serverDataVersion());
         } catch (IOException e) {
             close();
             throw new RuntimeException(e);
@@ -183,54 +187,64 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     @Deprecated(forRemoval = true, since = "2.6.2")
     public DiskOptimizedClipboard(File file, int versionOverride) {
         super(readSize(file, versionOverride), BlockVector3.ZERO);
+        version = versionOverride;
         headerSize = getHeaderSizeOverrideFromVersion(versionOverride);
         nbtMap = new HashMap<>();
         try {
             this.file = file;
             this.braf = new RandomAccessFile(file, "rw");
-            braf.setLength(file.length());
-            this.nbtBytesRemaining = Integer.MAX_VALUE - (int) file.length();
             init();
 
-            int biomeLength = ((getHeight() >> 2) + 1) * ((getLength() >> 2) + 1) * ((getWidth() >> 2) + 1);
-            canHaveBiomes = (long) headerSize + biomeLength < Integer.MAX_VALUE;
+            if (version < 3) {
+                biomeLayout = ClipboardBiomeLayout.legacy(getWidth(), getHeight(), getLength());
+            }
 
             if (headerSize >= VERSION_2_HEADER_SIZE) {
-                readBiomeStatusFromHeader();
+                if (readBiomeStatusFromHeader() && version >= 3) {
+                    readBiomeLayoutFromHeader();
+                }
+                if (version >= 3) {
+                    warnAboutDataVersion();
+                }
                 int nbtCount = readNBTSavedCountFromHeader();
                 int entitiesCount = readEntitiesSavedCountFromHeader();
                 if (Settings.settings().CLIPBOARD.SAVE_CLIPBOARD_NBT_TO_DISK && (nbtCount + entitiesCount > 0)) {
-                    loadNBTFromFileFooter(nbtCount, entitiesCount, biomeLength);
+                    loadNBTFromFileFooter(nbtCount, entitiesCount);
                 }
-            } else if (canHaveBiomes && braf.length() - headerSize == ((long) getVolume() << 1) + biomeLength) {
+            } else if (braf.length() == biomeOffset() + biomeLayout.size()) {
                 hasBiomes = true;
             }
             getAndSetOffsetAndOrigin();
         } catch (IOException e) {
-            close();
+            // Leave files that can't be read as they are
+            close(false);
             throw new RuntimeException(e);
         } catch (Throwable t) {
-            close();
+            close(false);
             throw t;
         }
     }
 
     /**
-     * Attempt to load a file into a new {@link DiskOptimizedClipboard} instance. Will attempt to recover on version mismatch
-     * failure.
+     * Load a file into a new {@link DiskOptimizedClipboard} instance. Files written by older versions are supported.
      *
      * @param file File to load
      * @return new {@link DiskOptimizedClipboard} instance.
+     * @throws FaweClipboardVersionMismatchException if the version of the file is not known, e.g. as it was written by a newer
+     *                                               version
      */
     public static DiskOptimizedClipboard loadFromFile(final File file) {
-        DiskOptimizedClipboard doc;
-        try {
-            doc = new DiskOptimizedClipboard(file);
-        } catch (FaweClipboardVersionMismatchException e) { // Attempt to recover
-            int version = e.getClipboardVersion();
-            doc = new DiskOptimizedClipboard(file, version);
+        int version;
+        try (DataInputStream is = new DataInputStream(new FileInputStream(file))) {
+            is.readChar();
+            version = is.readChar();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
-        return doc;
+        if (version < 1 || version > VERSION) {
+            throw new FaweClipboardVersionMismatchException(VERSION, version);
+        }
+        return new DiskOptimizedClipboard(file, version);
     }
 
     private static BlockVector3 readSize(File file, int expectedVersion) {
@@ -247,9 +261,66 @@ public class DiskOptimizedClipboard extends LinearClipboard {
         }
     }
 
-    private void loadNBTFromFileFooter(int nbtCount, int entitiesCount, long biomeLength) throws IOException {
-        int biomeBlocksLength = headerSize + (getVolume() << 1) + (hasBiomes ? (int) biomeLength : 0);
-        MappedByteBuffer tmp = fileChannel.map(FileChannel.MapMode.READ_ONLY, biomeBlocksLength, braf.length());
+    private static int serverDataVersion() {
+        return WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.WORLD_EDITING).getDataVersion();
+    }
+
+    private void warnAboutDataVersion() {
+        int dataVersion = byteBuffer.getInt(32);
+        int serverDataVersion = serverDataVersion();
+        if (dataVersion != serverDataVersion) {
+            LOGGER.warn(
+                    "Clipboard file {} was saved with Minecraft data version {}, but the server uses {}. Blocks and biomes may differ.",
+                    file.getName(),
+                    dataVersion,
+                    serverDataVersion
+            );
+        }
+    }
+
+    private void readBiomeLayoutFromHeader() throws IOException {
+        int shift = byteBuffer.get(27);
+        int idWidth = byteBuffer.get(28);
+        BiomeResolution resolution = BiomeResolution.fromShift(shift);
+        if (resolution == null || idWidth != BIOME_ID_WIDTH) {
+            throw new IOException("Unknown biome storage in clipboard: cell shift " + shift + ", " + idWidth + " bytes per biome");
+        }
+        biomeLayout = ClipboardBiomeLayout.of(resolution, getWidth(), getHeight(), getLength());
+    }
+
+    private void writeBiomeLayoutToHeader() {
+        byteBuffer.put(27, (byte) biomeLayout.shift());
+        byteBuffer.put(28, (byte) BIOME_ID_WIDTH);
+    }
+
+    private ClipboardBiomeLayout biomeLayout() {
+        if (biomeLayout == null) {
+            biomeLayout = ClipboardBiomeLayout.of(BiomeResolution.current(), getWidth(), getHeight(), getLength());
+        }
+        return biomeLayout;
+    }
+
+    private int biomeIdWidth() {
+        return version >= 3 ? BIOME_ID_WIDTH : 1;
+    }
+
+    /**
+     * Position in the file at which blocks end and biomes start, if there are any.
+     */
+    private long biomeOffset() {
+        return headerSize + ((long) getVolume() << 1);
+    }
+
+    /**
+     * Position in the file at which blocks and biomes end and NBT starts, if there is any.
+     */
+    private long footerOffset() {
+        return biomeOffset() + (hasBiomes ? (long) biomeLayout().size() * biomeIdWidth() : 0);
+    }
+
+    private void loadNBTFromFileFooter(int nbtCount, int entitiesCount) throws IOException {
+        long offset = footerOffset();
+        MappedByteBuffer tmp = fileChannel.map(FileChannel.MapMode.READ_ONLY, offset, braf.length() - offset);
         try (NBTInputStream nbtIS = new NBTInputStream(MainUtil.getCompressedIS(new ByteBufferInputStream(tmp)))) {
             Iterator<CompoundTag> iter = nbtIS.toIterator();
             while (nbtCount > 0 && iter.hasNext()) { // TileEntities are stored "before" entities
@@ -287,6 +358,8 @@ public class DiskOptimizedClipboard extends LinearClipboard {
             }
         } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            closeDirectBuffer(tmp);
         }
     }
 
@@ -294,7 +367,8 @@ public class DiskOptimizedClipboard extends LinearClipboard {
         return switch (versionOverride) {
             case 1 -> VERSION_1_HEADER_SIZE;
             case 2 -> VERSION_2_HEADER_SIZE;
-            default -> HEADER_SIZE;
+            case VERSION -> HEADER_SIZE;
+            default -> throw new FaweClipboardVersionMismatchException(VERSION, versionOverride);
         };
     }
 
@@ -334,27 +408,49 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     }
 
     private boolean initBiome() {
+        if (hasBiomes) {
+            return true;
+        }
         if (!canHaveBiomes) {
             return false;
         }
-        if (!hasBiomes) {
-            try {
-                hasBiomes = true;
-                close();
-                this.braf = new RandomAccessFile(file, "rw");
-                // Since biomes represent a 4x4x4 cube, we store fewer biome bytes that volume at 1 byte per biome
-                // +1 to each to allow for cubes that lie across the region boundary
-                long length =
-                        headerSize + ((long) getVolume() << 1) + (long) ((getHeight() >> 2) + 1) * ((getLength() >> 2) + 1) * ((getWidth() >> 2) + 1);
-                this.braf.setLength(length);
-                this.nbtBytesRemaining = Integer.MAX_VALUE - (int) length;
-                init();
-            } catch (IOException e) {
-                e.printStackTrace();
-                return false;
-            }
+        long offset = biomeOffset();
+        long length = offset + (long) biomeLayout().size() * biomeIdWidth();
+        if (length >= Integer.MAX_VALUE) {
+            LOGGER.error("Dimensions are too large for biomes to be stored in clipboard file {}", file.getName());
+            canHaveBiomes = false;
+            return false;
         }
-        return true;
+        try {
+            long oldLength = braf.length();
+            if (oldLength < length) {
+                braf.setLength(length);
+            }
+            MappedByteBuffer extended = fileChannel.map(FileChannel.MapMode.READ_WRITE, 0, braf.length());
+            closeDirectBuffer(byteBuffer);
+            byteBuffer = extended;
+            if (oldLength > offset) {
+                // Biomes replace the NBT of a clipboard loaded from disk. If enabled, it is written again when closing.
+                for (int i = (int) offset; i < Math.min(oldLength, length); i++) {
+                    byteBuffer.put(i, (byte) 0);
+                }
+                if (headerSize >= VERSION_2_HEADER_SIZE) {
+                    writeNBTSavedCountToHeader(0);
+                    writeEntitiesSavedCountToHeader(0);
+                }
+            }
+            hasBiomes = true;
+            if (version >= 3) {
+                writeBiomeLayoutToHeader();
+            }
+            if (headerSize >= VERSION_2_HEADER_SIZE) {
+                writeBiomeStatusToHeader();
+            }
+            return true;
+        } catch (IOException e) {
+            LOGGER.error("Could not extend clipboard file {} to store biomes", file.getName(), e);
+            return false;
+        }
     }
 
     @Override
@@ -375,15 +471,39 @@ public class DiskOptimizedClipboard extends LinearClipboard {
 
     @Override
     public void setBiome(int index, BiomeType biome) {
-        if (initBiome()) {
-            try {
-                byteBuffer.put(headerSize + (getVolume() << 1) + index, (byte) biome.getInternalId());
-            } catch (IndexOutOfBoundsException e) {
-                LOGGER.info((long) (getHeight() >> 2) * (getLength() >> 2) * (getWidth() >> 2));
-                LOGGER.info(index);
-                e.printStackTrace();
-            }
+        if (!initBiome()) {
+            return;
         }
+        int offset = (int) biomeOffset();
+        if (version >= 3) {
+            byteBuffer.putChar(offset + index * BIOME_ID_WIDTH, biome == null ? 0 : (char) (biome.getInternalId() + 1));
+        } else if (biome != null) {
+            // Clipboards saved by older versions have a single byte per biome, and no way to unset one
+            int id = biome.getInternalId();
+            if (id > 0xFF) {
+                if (!warnedAboutBiomeId) {
+                    warnedAboutBiomeId = true;
+                    LOGGER.warn(
+                            "Biome {} can't be stored in clipboard file {} saved by an older version. Copy again to fix this.",
+                            biome,
+                            file.getName()
+                    );
+                }
+                return;
+            }
+            byteBuffer.put(offset + index, (byte) id);
+        }
+    }
+
+    /**
+     * Get the internal id of a biome, or -1 if it is not set.
+     */
+    private int getBiomeId(int index) {
+        int offset = (int) biomeOffset();
+        if (version >= 3) {
+            return byteBuffer.getChar(offset + index * BIOME_ID_WIDTH) - 1;
+        }
+        return byteBuffer.get(offset + index) & 0xFF;
     }
 
     @Override
@@ -391,8 +511,8 @@ public class DiskOptimizedClipboard extends LinearClipboard {
         if (!hasBiomes()) {
             return null;
         }
-        int biomeId = byteBuffer.get(headerSize + (getVolume() << 1) + index) & 0xFF;
-        return BiomeTypes.get(biomeId);
+        int id = getBiomeId(index);
+        return id == -1 ? null : BiomeTypes.get(id);
     }
 
     @Override
@@ -400,13 +520,14 @@ public class DiskOptimizedClipboard extends LinearClipboard {
         if (!hasBiomes()) {
             return;
         }
-        int mbbIndex = headerSize + (getVolume() << 1);
         try {
             for (int y = 0; y < getHeight(); y++) {
                 for (int z = 0; z < getLength(); z++) {
                     for (int x = 0; x < getWidth(); x++) {
-                        int biome = byteBuffer.get(mbbIndex + getBiomeIndex(x, y, z)) & 0xFF;
-                        task.applyInt(getIndex(x, y, z), biome);
+                        int biome = getBiomeId(getBiomeIndex(x, y, z));
+                        if (biome != -1) {
+                            task.applyInt(getIndex(x, y, z), biome);
+                        }
                     }
                 }
             }
@@ -513,9 +634,13 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     @Override
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public void close() {
+        close(true);
+    }
+
+    private void close(boolean save) {
         try {
             if (byteBuffer != null) {
-                if (headerSize >= VERSION_2_HEADER_SIZE) {
+                if (save && headerSize >= VERSION_2_HEADER_SIZE) {
                     if (Settings.settings().CLIPBOARD.SAVE_CLIPBOARD_NBT_TO_DISK) {
                         try {
                             writeNBTToDisk();
@@ -554,6 +679,8 @@ public class DiskOptimizedClipboard extends LinearClipboard {
 
     private void writeNBTToDisk() throws IOException {
         if (!nbtMap.isEmpty() || !entities.isEmpty()) {
+            long footerOffset = footerOffset();
+            long nbtBytesRemaining = Integer.MAX_VALUE - footerOffset;
             byte[] output = null;
             boolean entitiesFit = false;
             // Closing a BAOS does nothing
@@ -581,7 +708,6 @@ public class DiskOptimizedClipboard extends LinearClipboard {
                         return;
                     } else {
                         writeNBTSavedCountToHeader(nbtMap.size());
-                        nbtBytesRemaining -= baOS.size();
                     }
                     output = baOS.toByteArray(); //Keep this in case entities are unable to fit.
                 }
@@ -617,7 +743,7 @@ public class DiskOptimizedClipboard extends LinearClipboard {
                 }
             }
 
-            if (entitiesFit) {
+            if (entitiesFit || entities.isEmpty()) {
                 output = baOS.toByteArray();
             }
 
@@ -625,12 +751,14 @@ public class DiskOptimizedClipboard extends LinearClipboard {
                 return;
             }
 
-            long currentLength = this.braf.length();
-            this.braf.setLength(currentLength + baOS.size());
+            // Replace NBT the file may already have. It can't be truncated on all systems while it is mapped.
+            if (this.braf.length() < footerOffset + output.length) {
+                this.braf.setLength(footerOffset + output.length);
+            }
             MappedByteBuffer tempBuffer = fileChannel.map(
                     FileChannel.MapMode.READ_WRITE,
-                    currentLength,
-                    baOS.size()
+                    footerOffset,
+                    output.length
             );
             tempBuffer.put(output);
             tempBuffer.force();
@@ -651,7 +779,7 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     }
 
     public int getBiomeIndex(int x, int y, int z) {
-        return (x >> 2) + (y >> 2) * (getWidth() >> 2) * (getLength() >> 2) + (z >> 2) * (getWidth() >> 2);
+        return biomeLayout().index(x, y, z);
     }
 
     @Override

@@ -142,7 +142,10 @@ public class WorldCopyClipboard extends ReadOnlyClipboard {
             int yy = pos.y() + rely;
             int zz = pos.z() + relz;
             if (pasteBiomes) {
-                toExtent.setBiome(xx, yy, zz, pos.getBiome(this));
+                BiomeType biome = pos.getBiome(this);
+                if (biome != null) {
+                    toExtent.setBiome(xx, yy, zz, biome);
+                }
             }
             if (!pasteAir && block.getBlockType().getMaterial().isAir()) {
                 continue;
