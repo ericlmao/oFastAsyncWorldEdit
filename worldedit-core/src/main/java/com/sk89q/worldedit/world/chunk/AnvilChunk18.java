@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.world.chunk;
 
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
+import com.fastasyncworldedit.core.world.biome.BiomeSection;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.IntTag;
 import com.sk89q.jnbt.ListTag;
@@ -29,6 +31,8 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.registry.state.Property;
 import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.DataException;
+import com.sk89q.worldedit.world.biome.BiomeType;
+import com.sk89q.worldedit.world.biome.BiomeTypes;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockType;
@@ -38,6 +42,7 @@ import com.sk89q.worldedit.world.storage.InvalidFormatException;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.enginehub.linbus.tree.LinListTag;
+import org.enginehub.linbus.tree.LinLongArrayTag;
 import org.enginehub.linbus.tree.LinStringTag;
 import org.enginehub.linbus.tree.LinTagType;
 
@@ -61,6 +66,10 @@ public class AnvilChunk18 implements Chunk {
 
     private Map<BlockVector3, Map<String, Tag<?, ?>>> tileEntities;
     private List<BaseEntity> entities;
+    //FAWE start - biome restore
+    private Int2ObjectOpenHashMap<LinCompoundTag> biomeTags;
+    private final Int2ObjectOpenHashMap<BiomeSection> biomes = new Int2ObjectOpenHashMap<>();
+    //FAWE end
 
     /**
      * Construct the chunk with a compound tag.
@@ -160,6 +169,96 @@ public class AnvilChunk18 implements Chunk {
             chunkSectionBlocks[blockPos] = palette[index];
         }
     }
+
+    //FAWE start - biome restore
+    @Override
+    public BiomeType getBiome(BlockVector3 position) throws DataException {
+        int sectionY = position.y() >> 4;
+        BiomeSection section = biomes.get(sectionY);
+        if (section == null) {
+            LinCompoundTag tag = getBiomeTags().get(sectionY);
+            if (tag == null) {
+                return null;
+            }
+            section = readBiomes(tag);
+            biomes.put(sectionY, section);
+        }
+        return section.get(position.x(), position.y(), position.z());
+    }
+
+    private Int2ObjectOpenHashMap<LinCompoundTag> getBiomeTags() throws DataException {
+        if (biomeTags != null) {
+            return biomeTags;
+        }
+        Int2ObjectOpenHashMap<LinCompoundTag> tags = new Int2ObjectOpenHashMap<>();
+        for (Object rawSectionTag : NBTUtils.getChildTag(rootTag.getValue(), "sections", ListTag.class).getValue()) {
+            if (!(rawSectionTag instanceof CompoundTag compoundTag)) {
+                continue;
+            }
+            LinCompoundTag sectionTag = compoundTag.toLinTag();
+            LinCompoundTag biomesTag = sectionTag.findTag("biomes", LinTagType.compoundTag());
+            if (biomesTag == null) {
+                // Chunks that have not been fully generated since biomes are stored per block only have these
+                biomesTag = sectionTag.findTag("noise_biomes", LinTagType.compoundTag());
+            }
+            if (biomesTag != null && sectionTag.value().get("Y").value() instanceof Number y) {
+                tags.put(y.intValue(), biomesTag);
+            }
+        }
+        return biomeTags = tags;
+    }
+
+    private static BiomeSection readBiomes(LinCompoundTag tag) throws InvalidFormatException {
+        LinListTag<LinStringTag> paletteTag = tag.findListTag("palette", LinTagType.stringTag());
+        if (paletteTag == null || paletteTag.value().isEmpty()) {
+            throw new InvalidFormatException("Biomes without a palette");
+        }
+        BiomeType[] palette = new BiomeType[paletteTag.value().size()];
+        for (int i = 0; i < palette.length; i++) {
+            palette[i] = BiomeTypes.get(paletteTag.value().get(i).value());
+        }
+        LinLongArrayTag dataTag = tag.findTag("data", LinTagType.longArrayTag());
+        if (palette.length == 1 || dataTag == null) {
+            if (palette.length > 1) {
+                throw new InvalidFormatException("Biomes with several palette entries, but without data");
+            }
+            // The same biome everywhere
+            BiomeSection section = new BiomeSection(BiomeResolution.QUART);
+            for (int i = 0; i < section.size(); i++) {
+                section.set(i, palette[0]);
+            }
+            return section;
+        }
+
+        long[] data = dataTag.value();
+        // 64 entries need less than 64 longs, and 4096 entries need at least that many
+        BiomeSection section = new BiomeSection(data.length < 64 ? BiomeResolution.QUART : BiomeResolution.BLOCK);
+        int size = section.size();
+        int bits = Integer.SIZE - Integer.numberOfLeadingZeros(palette.length - 1);
+        // More bits than needed might be used
+        while (bits < Integer.SIZE && packedLength(size, bits) < data.length) {
+            bits++;
+        }
+        if (packedLength(size, bits) != data.length) {
+            throw new InvalidFormatException("Invalid length of biome data: " + data.length);
+        }
+        int entriesPerLong = Long.SIZE / bits;
+        long mask = (1L << bits) - 1;
+        for (int i = 0; i < size; i++) {
+            int index = (int) (data[i / entriesPerLong] >>> (i % entriesPerLong * bits) & mask);
+            if (index >= palette.length) {
+                throw new InvalidFormatException("Invalid biome table entry: " + index);
+            }
+            section.set(i, palette[index]);
+        }
+        return section;
+    }
+
+    private static int packedLength(int entries, int bits) {
+        int entriesPerLong = Long.SIZE / bits;
+        return (entries + entriesPerLong - 1) / entriesPerLong;
+    }
+    //FAWE end
 
     private <T> BlockState getBlockStateWith(BlockState source, Property<T> property, String value) {
         return source.with(property, property.getValueFor(value));

@@ -20,6 +20,7 @@
 package com.sk89q.worldedit.world.snapshot;
 
 import com.fastasyncworldedit.core.math.LocalBlockVectorSet;
+import com.fastasyncworldedit.core.world.biome.BiomeResolution;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.entity.BaseEntity;
@@ -29,6 +30,7 @@ import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.DataException;
+import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.chunk.Chunk;
 import com.sk89q.worldedit.world.storage.ChunkStore;
 import com.sk89q.worldedit.world.storage.MissingChunkException;
@@ -178,6 +180,10 @@ public class SnapshotRestore {
         missingChunks = new ArrayList<>();
         errorChunks = new ArrayList<>();
 
+        //FAWE start - biome and entity restore
+        BiomeResolution resolution = BiomeResolution.current();
+        //FAWE end
+
         // Now let's start restoring!
         for (Map.Entry<BlockVector2, Set<BlockVector3>> entry : neededChunks.entrySet()) {
             BlockVector2 chunkPos = entry.getKey();
@@ -192,8 +198,12 @@ public class SnapshotRestore {
                     try {
                         editSession.setBlock(pos, chunk.getBlock(pos));
                         //FAWE start - biome and entity restore
-                        if (restoreBiomes && (pos.x() & 3) == 0 && (pos.y() & 3) == 0 && (pos.z() & 3) == 0) {
-                            editSession.setBiome(pos, chunk.getBiome(pos));
+                        if (restoreBiomes && resolution.isCellOrigin(pos.x(), pos.y(), pos.z())) {
+                            BiomeType biome = chunk.getBiome(pos);
+                            // The chunk does not necessarily have a (known) biome everywhere
+                            if (biome != null) {
+                                editSession.setBiome(pos, biome);
+                            }
                         }
                         //FAWE end
                     } catch (DataException e) {
