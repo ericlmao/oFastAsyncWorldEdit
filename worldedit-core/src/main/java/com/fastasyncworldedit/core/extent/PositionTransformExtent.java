@@ -80,6 +80,12 @@ public class PositionTransformExtent extends ResettableExtent {
     }
 
     @Override
+    public BiomeType getBiomeType(int x, int y, int z) {
+        BlockVector3 position = getPos(x, y, z);
+        return super.getBiomeType(position.x(), position.y(), position.z());
+    }
+
+    @Override
     public <B extends BlockStateHolder<B>> boolean setBlock(int x, int y, int z, B block) throws WorldEditException {
         return this.setBlock(getPos(x, y, z), block);
     }
@@ -96,6 +102,12 @@ public class PositionTransformExtent extends ResettableExtent {
         mutable.mutZ(position.z());
         mutable.mutY(position.y());
         return super.setBiome(getPos(mutable.x(), mutable.y(), mutable.z()), biome);
+    }
+
+    @Override
+    public boolean setBiome(int x, int y, int z, BiomeType biome) {
+        BlockVector3 position = getPos(x, y, z);
+        return super.setBiome(position.x(), position.y(), position.z(), biome);
     }
 
     public void setTransform(Transform transform) {
