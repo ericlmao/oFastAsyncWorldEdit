@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class ClipboardBiomeTest {
 
     private static final int V2_HEADER = 27;
-    private static final int V3_HEADER = 36;
+    private static final int V3_HEADER = 68;
 
     // More than fit in a byte
     private final BiomeType[] biomes = BiomeTestSupport.biomes(400);

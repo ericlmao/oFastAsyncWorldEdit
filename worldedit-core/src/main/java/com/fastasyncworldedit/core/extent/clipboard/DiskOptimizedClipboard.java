@@ -67,7 +67,7 @@ public class DiskOptimizedClipboard extends LinearClipboard {
 
     public static final int VERSION = 3;
     private static final Logger LOGGER = LogManagerCompat.getLogger();
-    private static final int HEADER_SIZE = 36; // Current header size
+    private static final int HEADER_SIZE = 68; // Current header size
     private static final int VERSION_1_HEADER_SIZE = 22; // Header size of "version 1"
     private static final int VERSION_2_HEADER_SIZE = 27; // Header size of "version 2" i.e. when NBT/entities could be saved
     private static final int BIOME_ID_WIDTH = 2; // Bytes per biome since version 3
@@ -564,9 +564,7 @@ public class DiskOptimizedClipboard extends LinearClipboard {
         super.setOrigin(origin);
         origin = origin.subtract(offset);
         try {
-            byteBuffer.putShort(10, (short) origin.x());
-            byteBuffer.putShort(12, (short) origin.y());
-            byteBuffer.putShort(14, (short) origin.z());
+            writePositionToHeader(origin, 10, 44);
         } catch (Throwable e) {
             e.printStackTrace();
         }
@@ -576,23 +574,41 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     protected void setOffset(BlockVector3 offset) {
         super.setOffset(offset);
         try {
-            byteBuffer.putShort(16, (short) offset.x());
-            byteBuffer.putShort(18, (short) offset.y());
-            byteBuffer.putShort(20, (short) offset.z());
+            writePositionToHeader(offset, 16, 56);
         } catch (Throwable e) {
             e.printStackTrace();
         }
     }
 
     private void getAndSetOffsetAndOrigin() {
-        int x = byteBuffer.getShort(16);
-        int y = byteBuffer.getShort(18);
-        int z = byteBuffer.getShort(20);
-        super.setOffset(BlockVector3.at(x, y, z));
-        int ox = byteBuffer.getShort(10);
-        int oy = byteBuffer.getShort(12);
-        int oz = byteBuffer.getShort(14);
-        super.setOrigin(BlockVector3.at(ox, oy, oz));
+        super.setOffset(readPositionFromHeader(16, 56));
+        super.setOrigin(readPositionFromHeader(10, 44));
+    }
+
+    /**
+     * Versions before 3 only have space for shorts, which is not enough for positions in a world.
+     */
+    private void writePositionToHeader(BlockVector3 position, int legacyIndex, int index) {
+        if (version >= 3) {
+            byteBuffer.putInt(index, position.x());
+            byteBuffer.putInt(index + 4, position.y());
+            byteBuffer.putInt(index + 8, position.z());
+        } else {
+            byteBuffer.putShort(legacyIndex, (short) position.x());
+            byteBuffer.putShort(legacyIndex + 2, (short) position.y());
+            byteBuffer.putShort(legacyIndex + 4, (short) position.z());
+        }
+    }
+
+    private BlockVector3 readPositionFromHeader(int legacyIndex, int index) {
+        if (version >= 3) {
+            return BlockVector3.at(byteBuffer.getInt(index), byteBuffer.getInt(index + 4), byteBuffer.getInt(index + 8));
+        }
+        return BlockVector3.at(
+                byteBuffer.getShort(legacyIndex),
+                byteBuffer.getShort(legacyIndex + 2),
+                byteBuffer.getShort(legacyIndex + 4)
+        );
     }
 
     @Override
@@ -612,11 +628,19 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     }
 
     private void writeNBTSavedCountToHeader(int count) {
-        byteBuffer.putChar(23, (char) count);
+        writeCountToHeader(count, 23, 36);
     }
 
     private void writeEntitiesSavedCountToHeader(int count) {
-        byteBuffer.putChar(25, (char) count);
+        writeCountToHeader(count, 25, 40);
+    }
+
+    private void writeCountToHeader(int count, int legacyIndex, int index) {
+        if (version >= 3) {
+            byteBuffer.putInt(index, count);
+        } else {
+            byteBuffer.putChar(legacyIndex, (char) count);
+        }
     }
 
     private boolean readBiomeStatusFromHeader() {
@@ -624,11 +648,11 @@ public class DiskOptimizedClipboard extends LinearClipboard {
     }
 
     private int readNBTSavedCountFromHeader() {
-        return byteBuffer.getChar(23);
+        return version >= 3 ? byteBuffer.getInt(36) : byteBuffer.getChar(23);
     }
 
     private int readEntitiesSavedCountFromHeader() {
-        return byteBuffer.getChar(25);
+        return version >= 3 ? byteBuffer.getInt(40) : byteBuffer.getChar(25);
     }
 
     @Override

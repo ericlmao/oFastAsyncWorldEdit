@@ -99,6 +99,11 @@ public class ZippedMcRegionChunkStore extends McRegionChunkStore {
                         if (endIndex < 0) {
                             endIndex = entryName.lastIndexOf('\\');
                         }
+                        //FAWE start - biome and entity restore
+                        if (isOtherDimension(entryName.substring(0, endIndex))) {
+                            continue;
+                        }
+                        //FAWE end
                         folder = entryName.substring(0, endIndex);
                         //FAWE start - biome and entity restore
                         if (folderOverride != null && folder.endsWith(folderOverride)) {

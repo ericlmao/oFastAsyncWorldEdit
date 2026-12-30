@@ -83,6 +83,20 @@ public abstract class McRegionChunkStore extends ChunkStore {
     }
     //FAWE end
 
+    //FAWE start - support the world layout of 26.1
+    /**
+     * Since Minecraft 26.1, the folder of a world contains all of its dimensions. If a chunk belongs to one that is not the
+     * overworld, it is not a chunk of the world with the name of the folder.
+     *
+     * @param folder folder of the region file inside an archive, starting with the folder of the world
+     */
+    static boolean isOtherDimension(String folder) {
+        String path = folder.replace('\\', '/');
+        int worldEnd = path.indexOf('/');
+        return path.startsWith("/dimensions/", worldEnd) && !path.startsWith("/dimensions/minecraft/overworld/", worldEnd);
+    }
+    //FAWE end
+
     /**
      * Get the input stream for a chunk file.
      *
